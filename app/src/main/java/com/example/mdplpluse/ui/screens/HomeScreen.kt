@@ -18,430 +18,377 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AcUnit
-import androidx.compose.material.icons.rounded.Air
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.Landscape
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.Terrain
-import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mdplpluse.data.WeatherFormatter
-import com.example.mdplpluse.data.model.EarlyWarning
-import com.example.mdplpluse.data.model.MountainMeta
+import com.example.mdplpluse.data.model.MountainRegion
 import com.example.mdplpluse.data.model.MountainSummary
+import com.example.mdplpluse.data.model.NusantaraPeak
+import com.example.mdplpluse.data.model.TrailStatus
+import com.example.mdplpluse.ui.components.EmptyGlassState
 import com.example.mdplpluse.ui.components.LiquidGlass
+import com.example.mdplpluse.ui.components.MdplLogoMark
 import com.example.mdplpluse.ui.components.MountainListCard
 import com.example.mdplpluse.ui.components.MountainPhoto
-import com.example.mdplpluse.ui.components.SafetyPill
-import com.example.mdplpluse.ui.theme.CautionGold
-import com.example.mdplpluse.ui.theme.DangerCoral
-import com.example.mdplpluse.ui.theme.FrostWhite
-import com.example.mdplpluse.ui.theme.GlacierCyan
+import com.example.mdplpluse.ui.theme.ElevatedSurface
 import com.example.mdplpluse.ui.theme.JetBrainsMono
-import com.example.mdplpluse.ui.theme.MistGray
-import com.example.mdplpluse.ui.theme.SafeEmerald
-import com.example.mdplpluse.ui.theme.SummitAmber
+import com.example.mdplpluse.ui.theme.PureBlack
+import com.example.mdplpluse.ui.theme.StatusClosed
+import com.example.mdplpluse.ui.theme.StatusOpen
+import com.example.mdplpluse.ui.theme.TextPrimary
+import com.example.mdplpluse.ui.theme.TextSecondary
+import com.example.mdplpluse.ui.theme.TrailOrange
 import kotlin.math.roundToInt
 
+/**
+ * Screen 1 — Jelajah (Home)
+ * Minimalist iOS dark layout: pure #000000 base, full-bleed hero fading smoothly to black,
+ * single-line stats, one #F07C1A CTA, one small glass Live CCTV button, and one portrait carousel.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     summaries: List<MountainSummary>,
-    warnings: List<EarlyWarning>,
-    favorites: Set<String>,
+    selectedRegion: MountainRegion,
+    searchQuery: String,
+    exploreSubTab: Int,
+    nusantaraLoading: Boolean,
+    nusantaraPeaks: List<NusantaraPeak>,
+    nusantaraVolcanoOnly: Boolean,
+    onRegionChange: (MountainRegion) -> Unit,
+    onSearchChange: (String) -> Unit,
+    onSubTabChange: (Int) -> Unit,
+    onToggleVolcanoOnly: () -> Unit,
     onOpenMountain: (String) -> Unit,
-    onOpenAlerts: () -> Unit,
-    onOpenExplore: () -> Unit,
+    onOpenLiveCctv: (String) -> Unit,
+    onOpenProfile: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val featured = remember(summaries, favorites) {
-        val favs = summaries.filter { it.meta.slug in favorites }
-        val others = summaries.filter { it.meta.slug !in favorites }
-        (favs + others).take(6)
+    var showSearchSheet by remember { mutableStateOf(false) }
+
+    val heroMountain = remember(summaries) {
+        summaries.firstOrNull { it.meta.slug == "merbabu" } ?: summaries.firstOrNull()
     }
 
-    val coldest = remember(summaries) { summaries.minByOrNull { it.currentTempC } }
-    val windiest = remember(summaries) { summaries.maxByOrNull { it.windKmh } }
-    val safeCount = remember(summaries) { summaries.count { it.activeWarningsCount == 0 && it.rainProbPct < 60 } }
-    val updatedLabel = remember(summaries) {
-        summaries.firstOrNull()?.updatedAt?.let { WeatherFormatter.formatTimestamp(it) } ?: "28 Des 2026"
+    val carouselMountains = remember(summaries) {
+        val heroSlug = heroMountain?.meta?.slug
+        val sorted = summaries.sortedBy { it.meta.slug }
+        if (heroSlug != null) {
+            listOfNotNull(heroMountain) + sorted.filter { it.meta.slug != heroSlug }
+        } else {
+            sorted
+        }
     }
 
-    LazyColumn(
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .statusBarsPadding(),
-        contentPadding = PaddingValues(top = 14.dp, bottom = 112.dp, start = 16.dp, end = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .background(PureBlack)
     ) {
-        // Brand Header Row
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(
-                                    Brush.linearGradient(listOf(GlacierCyan, Color(0xFF1D6EA5)))
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Terrain,
-                                contentDescription = null,
-                                tint = FrostWhite,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = "MDPL Pluse+",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = FrostWhite
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = "Pemantauan • $updatedLabel",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MistGray
-                    )
-                }
-
-                LiquidGlass(
-                    cornerRadius = 50.dp,
-                    modifier = Modifier
-                        .clickable(onClick = onOpenExplore)
-                        .testTag("home_search_button"),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = "Cari gunung",
-                            tint = GlacierCyan,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Cari",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = FrostWhite
-                        )
-                    }
-                }
-            }
-        }
-
-        // Hero Banner Card
-        item {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 112.dp)
+        ) {
+            // Full-bleed Hero Section fading smoothly into #000000
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(212.dp)
-                    .clip(RoundedCornerShape(28.dp))
-                    .clickable {
-                        featured.firstOrNull()?.let { onOpenMountain(it.meta.slug) }
-                    }
-                    .testTag("home_hero_card")
+                    .height(470.dp)
             ) {
-                val heroMountain = featured.firstOrNull()
-                MountainPhoto(
-                    imageUrl = heroMountain?.meta?.imageUrl
-                        ?: MountainMeta.imageUrlForSlug("semeru"),
-                    contentDescription = heroMountain?.meta?.name?.let { "Panorama Gunung $it" }
-                        ?: "Panorama Gunung Indonesia",
-                    modifier = Modifier.fillMaxSize()
-                )
+                heroMountain?.let { hero ->
+                    MountainPhoto(
+                        imageUrl = hero.meta.imageUrl,
+                        contentDescription = "Gunung ${hero.meta.name}",
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                // Smooth Netflix-style fade into pure #000000
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.Black.copy(alpha = 0.15f),
-                                    Color(0xFF070B12).copy(alpha = 0.45f),
-                                    Color(0xFF070B12).copy(alpha = 0.90f)
+                                colorStops = arrayOf(
+                                    0.0f to PureBlack.copy(alpha = 0.62f),
+                                    0.28f to Color.Transparent,
+                                    0.58f to PureBlack.copy(alpha = 0.55f),
+                                    0.84f to PureBlack.copy(alpha = 0.90f),
+                                    1.0f to PureBlack
                                 )
                             )
                         )
                 )
 
-                // Top floating pill
-                LiquidGlass(
-                    cornerRadius = 50.dp,
-                    isLight = false,
+                // Minimal Top Bar: Logo Mark (left), Search & Avatar (right)
+                Row(
                     modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(14.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .background(SafeEmerald, CircleShape)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "30 Gunung • 23.856 Puncak",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = FrostWhite
-                        )
+                    MdplLogoMark(showLabel = true)
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        LiquidGlass(cornerRadius = 50.dp) {
+                            IconButton(
+                                onClick = { showSearchSheet = true },
+                                modifier = Modifier.testTag("home_search_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = "Cari gunung & puncak",
+                                    tint = TextPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+
+                        LiquidGlass(cornerRadius = 50.dp) {
+                            IconButton(
+                                onClick = onOpenProfile,
+                                modifier = Modifier.testTag("home_avatar_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Person,
+                                    contentDescription = "Profil pendaki",
+                                    tint = TextPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
                     }
                 }
 
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(18.dp)
-                ) {
-                    Text(
-                        text = "Cuaca Puncak\nPer Pos Pendakian",
-                        style = MaterialTheme.typography.displaySmall,
-                        color = FrostWhite
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Open-Meteo, prakiraan resmi BMKG, kualitas udara & peta jalur GeoJSON dalam satu genggaman.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MistGray,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
+                // Editorial Hero Content pinned at bottom of hero gradient
+                heroMountain?.let { hero ->
+                    val statusLabel = if (hero.activeWarningsCount > 0) TrailStatus.DITUTUP else TrailStatus.DIBUKA
+                    val mdplFormatted = String.format("%,d", hero.meta.mdpl).replace(',', '.')
+                    val tempRounded = hero.currentTempC.roundToInt()
+                    val weatherWord = WeatherFormatter.describeWmo(hero.weatherCode)
 
-        // BMKG Active Early Warning Ticker
-        if (warnings.isNotEmpty()) {
-            item {
-                LiquidGlass(
-                    cornerRadius = 22.dp,
-                    accentTint = DangerCoral,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onOpenAlerts)
-                        .testTag("home_warning_ticker"),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 14.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(DangerCoral.copy(alpha = 0.25f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.WarningAmber,
-                                contentDescription = "Peringatan dini BMKG",
-                                tint = SummitAmber,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Gunung ${hero.meta.name}",
+                            style = MaterialTheme.typography.displayLarge.copy(
+                                fontSize = 36.sp,
+                                lineHeight = 40.sp
+                            ),
+                            color = TextPrimary
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = "${warnings.size} Peringatan Dini BMKG Aktif",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = FrostWhite
-                            )
-                            Text(
-                                text = warnings.firstOrNull()?.title ?: "",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
-                                color = Color(0xFFFFD8C8),
+                                text = "$mdplFormatted MDPL • ${tempRounded}°C $weatherWord • ",
+                                style = MaterialTheme.typography.bodyLarge.copy(
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                color = TextSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            Text(
+                                text = statusLabel.label,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = if (statusLabel == TrailStatus.DIBUKA) StatusOpen else StatusClosed
+                            )
                         }
-                        Icon(
-                            imageVector = Icons.Rounded.ChevronRight,
-                            contentDescription = null,
-                            tint = FrostWhite
-                        )
+
+                        Spacer(modifier = Modifier.height(18.dp))
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Button(
+                                onClick = { onOpenMountain(hero.meta.slug) },
+                                shape = RoundedCornerShape(22.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = TrailOrange,
+                                    contentColor = TextPrimary
+                                ),
+                                contentPadding = PaddingValues(horizontal = 22.dp, vertical = 14.dp),
+                                modifier = Modifier
+                                    .height(50.dp)
+                                    .testTag("home_explore_trail_cta")
+                            ) {
+                                Text(
+                                    text = "Jelajahi Jalur",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp
+                                    )
+                                )
+                            }
+
+                            LiquidGlass(
+                                cornerRadius = 22.dp,
+                                elevated = true,
+                                modifier = Modifier
+                                    .height(50.dp)
+                                    .clickable { onOpenLiveCctv(hero.meta.slug) }
+                                    .testTag("home_live_cctv_button"),
+                                contentPadding = PaddingValues(horizontal = 16.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.height(50.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Videocam,
+                                        contentDescription = "Live CCTV",
+                                        tint = TextPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Live CCTV",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = TextPrimary
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
-        }
 
-        // Atmospheric Summary Strip
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                QuickStatGlass(
-                    icon = Icons.Rounded.AcUnit,
-                    iconTint = GlacierCyan,
-                    label = "Terdingin",
-                    value = coldest?.let { "${it.currentTempC.roundToInt()}°C" } ?: "-",
-                    caption = coldest?.meta?.name ?: "",
-                    modifier = Modifier.weight(1f),
-                    onClick = { coldest?.let { onOpenMountain(it.meta.slug) } }
-                )
-                QuickStatGlass(
-                    icon = Icons.Rounded.Air,
-                    iconTint = SummitAmber,
-                    label = "Terangin",
-                    value = windiest?.let { "${it.windKmh.roundToInt()} km/j" } ?: "-",
-                    caption = windiest?.meta?.name ?: "",
-                    modifier = Modifier.weight(1f),
-                    onClick = { windiest?.let { onOpenMountain(it.meta.slug) } }
-                )
-                QuickStatGlass(
-                    icon = Icons.Rounded.Landscape,
-                    iconTint = SafeEmerald,
-                    label = "Kondusif",
-                    value = "$safeCount/30",
-                    caption = "Gunung",
-                    modifier = Modifier.weight(1f),
-                    onClick = onOpenExplore
-                )
-            }
-        }
+            Spacer(modifier = Modifier.height(18.dp))
 
-        // Featured Carousel
-        item {
+            // Single clean horizontal portrait carousel: "30 Gunung Indonesia"
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Gunung Pilihan",
+                    text = "30 Gunung Indonesia",
                     style = MaterialTheme.typography.titleLarge,
-                    color = FrostWhite
+                    color = TextPrimary
                 )
                 Text(
-                    text = "Lihat semua",
+                    text = "Semua",
                     style = MaterialTheme.typography.labelLarge,
-                    color = GlacierCyan,
+                    color = TextSecondary,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable(onClick = onOpenExplore)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { showSearchSheet = true }
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 )
             }
-        }
 
-        item {
+            Spacer(modifier = Modifier.height(14.dp))
+
             LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(end = 4.dp)
+                contentPadding = PaddingValues(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                items(featured, key = { it.meta.slug }) { item ->
-                    FeaturedMountainCard(
+                items(carouselMountains, key = { it.meta.slug }) { item ->
+                    PortraitMountainCard(
                         summary = item,
-                        isFavorite = item.meta.slug in favorites,
                         onClick = { onOpenMountain(item.meta.slug) }
                     )
                 }
             }
         }
+    }
 
-        // Full Monitored List Header
-        item {
-            Text(
-                text = "Pantauan Populer",
-                style = MaterialTheme.typography.titleLarge,
-                color = FrostWhite
-            )
-        }
-
-        items(summaries.take(8), key = { "list_${it.meta.slug}" }) { summary ->
-            MountainListCard(
-                summary = summary,
-                onClick = { onOpenMountain(summary.meta.slug) }
+    // Search & 23,856 Nusantara Directory Glass Sheet
+    if (showSearchSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showSearchSheet = false },
+            sheetState = sheetState,
+            containerColor = ElevatedSurface,
+            contentColor = TextPrimary
+        ) {
+            SearchAndDirectorySheet(
+                summaries = summaries,
+                selectedRegion = selectedRegion,
+                searchQuery = searchQuery,
+                exploreSubTab = exploreSubTab,
+                nusantaraLoading = nusantaraLoading,
+                nusantaraPeaks = nusantaraPeaks,
+                nusantaraVolcanoOnly = nusantaraVolcanoOnly,
+                onRegionChange = onRegionChange,
+                onSearchChange = onSearchChange,
+                onSubTabChange = onSubTabChange,
+                onToggleVolcanoOnly = onToggleVolcanoOnly,
+                onOpenMountain = { slug ->
+                    showSearchSheet = false
+                    onOpenMountain(slug)
+                }
             )
         }
     }
 }
 
 @Composable
-private fun QuickStatGlass(
-    icon: ImageVector,
-    iconTint: Color,
-    label: String,
-    value: String,
-    caption: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    LiquidGlass(
-        cornerRadius = 20.dp,
-        modifier = modifier.clickable(onClick = onClick),
-        contentPadding = PaddingValues(12.dp)
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = iconTint,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontFamily = JetBrainsMono,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = FrostWhite,
-                maxLines = 1
-            )
-            Text(
-                text = caption.ifBlank { label },
-                style = MaterialTheme.typography.labelSmall,
-                color = MistGray,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun FeaturedMountainCard(
+private fun PortraitMountainCard(
     summary: MountainSummary,
-    isFavorite: Boolean,
     onClick: () -> Unit
 ) {
     Box(
         modifier = Modifier
-            .width(178.dp)
-            .height(216.dp)
-            .clip(RoundedCornerShape(24.dp))
+            .width(152.dp)
+            .height(228.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(ElevatedSurface)
             .clickable(onClick = onClick)
-            .testTag("featured_${summary.meta.slug}")
+            .testTag("carousel_card_${summary.meta.slug}")
     ) {
         MountainPhoto(
             imageUrl = summary.meta.imageUrl,
@@ -453,78 +400,291 @@ private fun FeaturedMountainCard(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Black.copy(alpha = 0.25f),
-                            Color.Black.copy(alpha = 0.20f),
-                            Color(0xFF070B12).copy(alpha = 0.90f)
+                        colorStops = arrayOf(
+                            0.0f to Color.Transparent,
+                            0.52f to PureBlack.copy(alpha = 0.25f),
+                            1.0f to PureBlack.copy(alpha = 0.92f)
                         )
                     )
                 )
         )
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            SafetyPill(level = summary.safetyLevel, compact = true)
-            if (isFavorite) {
-                Icon(
-                    imageVector = Icons.Rounded.Favorite,
-                    contentDescription = "Favorit",
-                    tint = CautionGold,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-        }
-
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(12.dp)
+                .padding(14.dp)
         ) {
             Text(
-                text = "${summary.meta.mdpl} mdpl",
-                style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMono),
-                color = GlacierCyan
+                text = "${summary.meta.mdpl} MDPL",
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFamily = JetBrainsMono,
+                    fontSize = 10.sp
+                ),
+                color = TextSecondary
             )
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = summary.meta.name,
-                style = MaterialTheme.typography.titleLarge,
-                color = FrostWhite,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = TextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(modifier = Modifier.height(6.dp))
-            LiquidGlass(
-                cornerRadius = 14.dp,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "${summary.currentTempC.roundToInt()}°C • ${WeatherFormatter.describeWmo(summary.weatherCode)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun SearchAndDirectorySheet(
+    summaries: List<MountainSummary>,
+    selectedRegion: MountainRegion,
+    searchQuery: String,
+    exploreSubTab: Int,
+    nusantaraLoading: Boolean,
+    nusantaraPeaks: List<NusantaraPeak>,
+    nusantaraVolcanoOnly: Boolean,
+    onRegionChange: (MountainRegion) -> Unit,
+    onSearchChange: (String) -> Unit,
+    onSubTabChange: (Int) -> Unit,
+    onToggleVolcanoOnly: () -> Unit,
+    onOpenMountain: (String) -> Unit
+) {
+    val filteredMain = remember(summaries, selectedRegion, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        summaries.filter { s ->
+            val matchRegion = selectedRegion == MountainRegion.ALL || s.meta.region == selectedRegion
+            val matchQuery = q.isEmpty() ||
+                s.meta.name.lowercase().contains(q) ||
+                s.meta.province.lowercase().contains(q)
+            matchRegion && matchQuery
+        }
+    }
+
+    val filteredNusantara = remember(nusantaraPeaks, searchQuery, nusantaraVolcanoOnly) {
+        val q = searchQuery.trim().lowercase()
+        nusantaraPeaks.asSequence()
+            .filter { (!nusantaraVolcanoOnly || it.isVolcano) }
+            .filter { q.isEmpty() || it.name.lowercase().contains(q) }
+            .take(120)
+            .toList()
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(580.dp)
+            .padding(horizontal = 16.dp)
+    ) {
+        Text(
+            text = "Cari Gunung & Puncak",
+            style = MaterialTheme.typography.titleLarge,
+            color = TextPrimary
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+
+        LiquidGlass(
+            cornerRadius = 20.dp,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = null,
+                    tint = TextSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Box(modifier = Modifier.weight(1f)) {
+                    if (searchQuery.isEmpty()) {
+                        Text(
+                            text = if (exploreSubTab == 0) "Cari 30 gunung..." else "Cari 23.856 puncak Nusantara...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextSecondary
+                        )
+                    }
+                    BasicTextField(
+                        value = searchQuery,
+                        onValueChange = onSearchChange,
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = TextPrimary),
+                        cursorBrush = SolidColor(TrailOrange),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { onSearchChange("") }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Hapus",
+                            tint = TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        LiquidGlass(
+            cornerRadius = 18.dp,
+            contentPadding = PaddingValues(4.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(modifier = Modifier.fillMaxWidth()) {
+                listOf("30 Gunung Utama", "23.856 Puncak").forEachIndexed { idx, title ->
+                    val active = exploreSubTab == idx
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (active) Color.White.copy(alpha = 0.14f) else Color.Transparent)
+                            .clickable { onSubTabChange(idx) }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (active) TextPrimary else TextSecondary
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        if (exploreSubTab == 0) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(MountainRegion.entries) { region ->
+                    val selected = region == selectedRegion
+                    LiquidGlass(
+                        cornerRadius = 50.dp,
+                        elevated = selected,
+                        accentBorder = if (selected) TrailOrange else null,
+                        modifier = Modifier.clickable { onRegionChange(region) },
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = region.label,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (selected) TextPrimary else TextSecondary
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(bottom = 24.dp)
+            ) {
+                if (filteredMain.isEmpty()) {
+                    item {
+                        EmptyGlassState(
+                            icon = Icons.Rounded.SearchOff,
+                            title = "Tidak ditemukan",
+                            description = "Coba kata kunci atau filter wilayah lain."
+                        )
+                    }
+                } else {
+                    items(filteredMain, key = { it.meta.slug }) { s ->
+                        MountainListCard(
+                            summary = s,
+                            onClick = { onOpenMountain(s.meta.slug) }
+                        )
+                    }
+                }
+            }
+        } else {
+            LiquidGlass(
+                cornerRadius = 50.dp,
+                elevated = nusantaraVolcanoOnly,
+                accentBorder = if (nusantaraVolcanoOnly) TrailOrange else null,
+                modifier = Modifier.clickable(onClick = onToggleVolcanoOnly),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        imageVector = WeatherFormatter.iconForWmo(summary.weatherCode),
+                        imageVector = Icons.Rounded.LocalFireDepartment,
                         contentDescription = null,
-                        tint = SummitAmber,
-                        modifier = Modifier.size(15.dp)
+                        tint = if (nusantaraVolcanoOnly) TrailOrange else TextSecondary,
+                        modifier = Modifier.size(16.dp)
                     )
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "${summary.currentTempC.roundToInt()}°C",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontFamily = JetBrainsMono,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = FrostWhite
+                        text = "Gunung Api Aktif",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (nusantaraVolcanoOnly) TextPrimary else TextSecondary
                     )
-                    Text(
-                        text = "• ${summary.windKmh.roundToInt()} km/j",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MistGray
-                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            if (nusantaraLoading) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(top = 48.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(color = TrailOrange)
+                }
+            } else {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(bottom = 24.dp)
+                ) {
+                    items(filteredNusantara, key = { it.id }) { peak ->
+                        LiquidGlass(
+                            cornerRadius = 18.dp,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = if (peak.isVolcano) Icons.Rounded.LocalFireDepartment else Icons.Rounded.Terrain,
+                                    contentDescription = null,
+                                    tint = if (peak.isVolcano) TrailOrange else TextSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = peak.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = String.format("%.4f, %.4f", peak.lat, peak.lon),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = TextSecondary
+                                    )
+                                }
+                                Text(
+                                    text = if (peak.mdpl > 0) "${peak.mdpl} MDPL" else "-",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = TextPrimary
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

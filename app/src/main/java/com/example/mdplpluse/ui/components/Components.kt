@@ -2,6 +2,7 @@ package com.example.mdplpluse.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,15 +22,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Explore
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Map
-import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.MilitaryTech
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Terrain
 import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.Explore
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Map
-import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material.icons.rounded.MilitaryTech
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Terrain
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -42,13 +42,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,19 +58,20 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
-import com.example.mdplpluse.R
 import com.example.mdplpluse.data.WeatherFormatter
 import com.example.mdplpluse.data.model.MountainSummary
 import com.example.mdplpluse.data.model.SafetyLevel
-import com.example.mdplpluse.ui.theme.CautionGold
-import com.example.mdplpluse.ui.theme.DangerCoral
-import com.example.mdplpluse.ui.theme.FrostWhite
-import com.example.mdplpluse.ui.theme.GlacierCyan
+import com.example.mdplpluse.data.model.TrailStatus
+import com.example.mdplpluse.ui.theme.ForestBrand
 import com.example.mdplpluse.ui.theme.JetBrainsMono
-import com.example.mdplpluse.ui.theme.MistGray
 import com.example.mdplpluse.ui.theme.PhotoPlaceholderDark
-import com.example.mdplpluse.ui.theme.SafeEmerald
-import com.example.mdplpluse.ui.theme.SummitAmber
+import com.example.mdplpluse.ui.theme.PureBlack
+import com.example.mdplpluse.ui.theme.StatusClosed
+import com.example.mdplpluse.ui.theme.StatusOpen
+import com.example.mdplpluse.ui.theme.StatusWarning
+import com.example.mdplpluse.ui.theme.TextPrimary
+import com.example.mdplpluse.ui.theme.TextSecondary
+import com.example.mdplpluse.ui.theme.TrailOrange
 import kotlin.math.roundToInt
 
 enum class AppTab(
@@ -77,37 +80,72 @@ enum class AppTab(
     val iconSelected: ImageVector,
     val iconUnselected: ImageVector
 ) {
-    HOME("home", "Beranda", Icons.Rounded.Home, Icons.Outlined.Home),
-    EXPLORE("explore", "Jelajah", Icons.Rounded.Explore, Icons.Outlined.Explore),
-    MAP("map", "Peta", Icons.Rounded.Map, Icons.Outlined.Map),
-    ALERTS("alerts", "Peringatan", Icons.Rounded.Notifications, Icons.Outlined.Notifications)
+    JELAJAH("jelajah", "Jelajah", Icons.Rounded.Explore, Icons.Outlined.Explore),
+    PETA_3D("peta_3d", "Peta 3D", Icons.Rounded.Terrain, Icons.Outlined.Terrain),
+    HUNTER("hunter", "Hunter", Icons.Rounded.MilitaryTech, Icons.Outlined.MilitaryTech),
+    PROFIL("profil", "Profil", Icons.Rounded.Person, Icons.Outlined.Person)
 }
 
 @Composable
-fun AlpineBackdrop(modifier: Modifier = Modifier) {
-    val preview = if (LocalInspectionMode.current) painterResource(R.drawable.img_alpine_night) else null
-    Box(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        AsyncImage(
-            model = R.drawable.img_alpine_night,
-            contentDescription = null,
-            placeholder = preview,
-            error = preview,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-        )
+fun PureBlackBackdrop(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(PureBlack)
+    )
+}
+
+/**
+ * Small brand logo mark ("MDPL Pluse+") using Forest Green #1C3022 ONLY inside the logo emblem.
+ */
+@Composable
+fun MdplLogoMark(
+    modifier: Modifier = Modifier,
+    showLabel: Boolean = true
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color(0xFF070B12).copy(alpha = 0.35f),
-                            Color(0xFF070B12).copy(alpha = 0.55f),
-                            Color(0xFF070B12).copy(alpha = 0.85f)
-                        )
+                .size(32.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(ForestBrand),
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(modifier = Modifier.size(18.dp)) {
+                val w = size.width
+                val h = size.height
+                val mountainM = Path().apply {
+                    moveTo(w * 0.08f, h * 0.82f)
+                    lineTo(w * 0.34f, h * 0.22f)
+                    lineTo(w * 0.50f, h * 0.54f)
+                    lineTo(w * 0.68f, h * 0.18f)
+                    lineTo(w * 0.92f, h * 0.82f)
+                }
+                drawPath(
+                    path = mountainM,
+                    color = Color.White,
+                    style = Stroke(
+                        width = 2.1.dp.toPx(),
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round
                     )
                 )
-        )
+            }
+        }
+        if (showLabel) {
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = "MDPL Pluse+",
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.2).sp
+                ),
+                color = TextPrimary
+            )
+        }
     }
 }
 
@@ -139,7 +177,7 @@ fun MountainPhoto(
 @Composable
 fun FloatingGlassNavBar(
     currentTab: AppTab,
-    alertBadgeCount: Int,
+    isTrackingActive: Boolean,
     onSelect: (AppTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -147,12 +185,13 @@ fun FloatingGlassNavBar(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 18.dp, vertical = 12.dp),
+            .padding(horizontal = 20.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
         LiquidGlass(
-            cornerRadius = 32.dp,
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+            cornerRadius = 28.dp,
+            elevated = true,
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 5.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -163,12 +202,12 @@ fun FloatingGlassNavBar(
                 AppTab.entries.forEach { tab ->
                     val selected = tab == currentTab
                     val tint by animateColorAsState(
-                        targetValue = if (selected) GlacierCyan else MistGray,
+                        targetValue = if (selected) TrailOrange else TextSecondary,
                         animationSpec = spring(),
                         label = "navTint"
                     )
                     val pillBg by animateColorAsState(
-                        targetValue = if (selected) GlacierCyan.copy(alpha = 0.18f) else Color.Transparent,
+                        targetValue = if (selected) Color.White.copy(alpha = 0.08f) else Color.Transparent,
                         animationSpec = spring(),
                         label = "navPill"
                     )
@@ -176,11 +215,11 @@ fun FloatingGlassNavBar(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(24.dp))
+                            .clip(RoundedCornerShape(22.dp))
                             .background(pillBg)
                             .clickable { onSelect(tab) }
                             .testTag("nav_${tab.route}")
-                            .padding(vertical = 10.dp),
+                            .padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -189,18 +228,18 @@ fun FloatingGlassNavBar(
                                     imageVector = if (selected) tab.iconSelected else tab.iconUnselected,
                                     contentDescription = tab.label,
                                     tint = tint,
-                                    modifier = Modifier.size(22.dp)
+                                    modifier = Modifier.size(21.dp)
                                 )
-                                if (tab == AppTab.ALERTS && alertBadgeCount > 0) {
+                                if (tab == AppTab.PETA_3D && isTrackingActive) {
                                     Box(
                                         modifier = Modifier
                                             .align(Alignment.TopEnd)
-                                            .size(8.dp)
-                                            .background(DangerCoral, CircleShape)
+                                            .size(7.dp)
+                                            .background(TrailOrange, CircleShape)
                                     )
                                 }
                             }
-                            Spacer(modifier = Modifier.height(3.dp))
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = tab.label,
                                 style = MaterialTheme.typography.labelSmall.copy(
@@ -218,23 +257,22 @@ fun FloatingGlassNavBar(
 }
 
 fun safetyColor(level: SafetyLevel): Color = when (level) {
-    SafetyLevel.SAFE -> SafeEmerald
-    SafetyLevel.CAUTION -> CautionGold
-    SafetyLevel.DANGER -> DangerCoral
+    SafetyLevel.SAFE -> StatusOpen
+    SafetyLevel.CAUTION -> StatusWarning
+    SafetyLevel.DANGER -> StatusClosed
 }
 
 @Composable
-fun SafetyPill(
-    level: SafetyLevel,
-    compact: Boolean = false,
+fun TrailStatusBadge(
+    status: TrailStatus,
     modifier: Modifier = Modifier
 ) {
-    val color = safetyColor(level)
+    val color = if (status == TrailStatus.DIBUKA) StatusOpen else StatusClosed
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(50))
-            .background(color.copy(alpha = 0.18f))
-            .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = 4.dp),
+            .background(color.copy(alpha = 0.16f))
+            .padding(horizontal = 9.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -244,14 +282,12 @@ fun SafetyPill(
         )
         Spacer(modifier = Modifier.width(5.dp))
         Text(
-            text = if (compact) when (level) {
-                SafetyLevel.SAFE -> "Aman"
-                SafetyLevel.CAUTION -> "Waspada"
-                SafetyLevel.DANGER -> "Risiko"
-            } else level.label,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = color,
-            maxLines = 1
+            text = status.label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.5.sp
+            ),
+            color = color
         )
     }
 }
@@ -276,7 +312,7 @@ fun MountainListCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(72.dp)
+                    .size(68.dp)
                     .clip(RoundedCornerShape(16.dp))
             ) {
                 MountainPhoto(
@@ -289,7 +325,7 @@ fun MountainListCard(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.58f))
+                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.68f))
                             )
                         )
                 )
@@ -300,7 +336,7 @@ fun MountainListCard(
                         fontWeight = FontWeight.Bold,
                         fontSize = 10.sp
                     ),
-                    color = FrostWhite,
+                    color = TextPrimary,
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(6.dp)
@@ -310,30 +346,17 @@ fun MountainListCard(
             Spacer(modifier = Modifier.width(12.dp))
 
             Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = summary.meta.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = FrostWhite,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (summary.activeWarningsCount > 0) {
-                        Icon(
-                            imageVector = Icons.Rounded.WarningAmber,
-                            contentDescription = "Peringatan dini aktif",
-                            tint = SummitAmber,
-                            modifier = Modifier.size(15.dp)
-                        )
-                    }
-                }
+                Text(
+                    text = summary.meta.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Text(
                     text = "${summary.meta.province} • ${summary.posCount} pos",
                     style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
-                    color = MistGray,
+                    color = TextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -342,33 +365,35 @@ fun MountainListCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    SafetyPill(level = summary.safetyLevel, compact = true)
+                    TrailStatusBadge(
+                        status = if (summary.activeWarningsCount > 0) TrailStatus.DITUTUP else TrailStatus.DIBUKA
+                    )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Rounded.WaterDrop,
                             contentDescription = null,
-                            tint = GlacierCyan,
+                            tint = TextSecondary,
                             modifier = Modifier.size(12.dp)
                         )
                         Spacer(modifier = Modifier.width(2.dp))
                         Text(
                             text = "${summary.rainProbPct}%",
                             style = MaterialTheme.typography.labelMedium,
-                            color = MistGray
+                            color = TextSecondary
                         )
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Rounded.Air,
                             contentDescription = null,
-                            tint = MistGray,
+                            tint = TextSecondary,
                             modifier = Modifier.size(12.dp)
                         )
                         Spacer(modifier = Modifier.width(2.dp))
                         Text(
                             text = "${summary.windKmh.roundToInt()}",
                             style = MaterialTheme.typography.labelMedium,
-                            color = MistGray
+                            color = TextSecondary
                         )
                     }
                 }
@@ -380,8 +405,8 @@ fun MountainListCard(
                 Icon(
                     imageVector = WeatherFormatter.iconForWmo(summary.weatherCode),
                     contentDescription = WeatherFormatter.describeWmo(summary.weatherCode),
-                    tint = if (summary.weatherCode >= 61) GlacierCyan else SummitAmber,
-                    modifier = Modifier.size(20.dp)
+                    tint = TextPrimary,
+                    modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
@@ -390,12 +415,12 @@ fun MountainListCard(
                         fontFamily = JetBrainsMono,
                         fontWeight = FontWeight.Bold
                     ),
-                    color = FrostWhite
+                    color = TextPrimary
                 )
                 Text(
                     text = WeatherFormatter.describeWmo(summary.weatherCode).take(12),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MistGray,
+                    color = TextSecondary,
                     maxLines = 1
                 )
             }
@@ -422,20 +447,20 @@ fun EmptyGlassState(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = GlacierCyan,
-                modifier = Modifier.size(40.dp)
+                tint = TextSecondary,
+                modifier = Modifier.size(36.dp)
             )
             Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
-                color = FrostWhite
+                color = TextPrimary
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = description,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MistGray
+                color = TextSecondary
             )
         }
     }

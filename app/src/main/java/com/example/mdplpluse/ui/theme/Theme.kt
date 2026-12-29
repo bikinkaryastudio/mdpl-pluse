@@ -15,20 +15,25 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mdplpluse.R
 
-val AlpineNight = Color(0xFF070B12)
+// Pure iOS-Minimalist Dark Palette — Zero green/mossy tints in backgrounds or cards
+val PureBlack = Color(0xFF000000)
+val ElevatedSurface = Color(0xFF0A0A0C)
 val PhotoPlaceholderDark = Color(0xFF0A0A0C)
-val ObsidianSlate = Color(0xFF0D1420)
-val DeepFjord = Color(0xFF131D2D)
-val GlacierCyan = Color(0xFF58C4FF)
-val GlacierCyanSoft = Color(0xFF8CD9FF)
-val SummitAmber = Color(0xFFFFB84D)
-val FrostWhite = Color(0xFFF8FAFC)
-val MistGray = Color(0xFFB4C2D4)
-val SlateMuted = Color(0xFF7D8FA8)
+val TrailOrange = Color(0xFFF07C1A)
+val TextPrimary = Color(0xFFFFFFFF)
+val TextSecondary = Color(0xFFA1A1AA)
+val HairlineBorder = Color(0x2EFFFFFF) // 18% white
+val GlassFillBase = Color(0x17FFFFFF)  // ~9% white
+val GlassFillStrong = Color(0x1FFFFFFF) // ~12% white
 
-val SafeEmerald = Color(0xFF34D399)
-val CautionGold = Color(0xFFFBBF24)
-val DangerCoral = Color(0xFFF87171)
+// Restricted exclusively to small "MDPL Pluse+" logo mark and physical merch previews (Slayer / Jacket)
+val ForestBrand = Color(0xFF1C3022)
+
+// Semantic status badges only
+val StatusOpen = Color(0xFF22C55E)
+val StatusClosed = Color(0xFFEF4444)
+val StatusWarning = Color(0xFFF59E0B)
+val LiveRed = Color(0xFFEF4444)
 
 val PlusJakartaSans = FontFamily(
     Font(R.font.plus_jakarta_sans, FontWeight.Normal),
@@ -45,48 +50,48 @@ val JetBrainsMono = FontFamily(
 )
 
 private val MdplDarkScheme = darkColorScheme(
-    primary = GlacierCyan,
-    onPrimary = Color(0xFF04131E),
-    primaryContainer = Color(0xFF113049),
-    onPrimaryContainer = FrostWhite,
-    secondary = SummitAmber,
-    onSecondary = Color(0xFF211400),
-    secondaryContainer = Color(0xFF3B280B),
-    onSecondaryContainer = Color(0xFFFFDEA8),
-    tertiary = SafeEmerald,
-    onTertiary = Color(0xFF042117),
-    background = AlpineNight,
-    onBackground = FrostWhite,
-    surface = ObsidianSlate,
-    onSurface = FrostWhite,
-    surfaceVariant = DeepFjord,
-    onSurfaceVariant = MistGray,
-    outline = Color(0x33FFFFFF),
-    error = DangerCoral,
-    onError = Color(0xFF2D0707)
+    primary = TrailOrange,
+    onPrimary = TextPrimary,
+    primaryContainer = Color(0xFF2B1606),
+    onPrimaryContainer = TextPrimary,
+    secondary = TextPrimary,
+    onSecondary = PureBlack,
+    secondaryContainer = ElevatedSurface,
+    onSecondaryContainer = TextPrimary,
+    tertiary = TextSecondary,
+    onTertiary = PureBlack,
+    background = PureBlack,
+    onBackground = TextPrimary,
+    surface = ElevatedSurface,
+    onSurface = TextPrimary,
+    surfaceVariant = ElevatedSurface,
+    onSurfaceVariant = TextSecondary,
+    outline = HairlineBorder,
+    error = StatusClosed,
+    onError = TextPrimary
 )
 
 val MdplTypography = Typography(
     displayLarge = TextStyle(
         fontFamily = PlusJakartaSans,
         fontWeight = FontWeight.Bold,
-        fontSize = 36.sp,
+        fontSize = 38.sp,
         lineHeight = 42.sp,
-        letterSpacing = (-0.8).sp
+        letterSpacing = (-1.0).sp
     ),
     displaySmall = TextStyle(
         fontFamily = PlusJakartaSans,
         fontWeight = FontWeight.Bold,
-        fontSize = 26.sp,
-        lineHeight = 32.sp,
-        letterSpacing = (-0.4).sp
+        fontSize = 28.sp,
+        lineHeight = 33.sp,
+        letterSpacing = (-0.5).sp
     ),
     headlineMedium = TextStyle(
         fontFamily = PlusJakartaSans,
         fontWeight = FontWeight.SemiBold,
         fontSize = 21.sp,
-        lineHeight = 27.sp,
-        letterSpacing = (-0.2).sp
+        lineHeight = 26.sp,
+        letterSpacing = (-0.3).sp
     ),
     titleLarge = TextStyle(
         fontFamily = PlusJakartaSans,
@@ -130,15 +135,15 @@ val MdplTypography = Typography(
         fontWeight = FontWeight.Medium,
         fontSize = 10.sp,
         lineHeight = 14.sp,
-        letterSpacing = 0.3.sp
+        letterSpacing = 0.2.sp
     )
 )
 
 val MdplShapes = Shapes(
     small = RoundedCornerShape(14.dp),
     medium = RoundedCornerShape(20.dp),
-    large = RoundedCornerShape(26.dp),
-    extraLarge = RoundedCornerShape(32.dp)
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(28.dp)
 )
 
 @Composable
