@@ -1,10 +1,15 @@
 package com.example.mdplpluse.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,498 +22,423 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Air
-import androidx.compose.material.icons.rounded.CheckCircleOutline
-import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.CompareArrows
+import androidx.compose.material.icons.rounded.ConfirmationNumber
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.LocalFireDepartment
-import androidx.compose.material.icons.rounded.Map
-import androidx.compose.material.icons.rounded.Navigation
-import androidx.compose.material.icons.rounded.Opacity
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Thermostat
-import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mdplpluse.data.WeatherFormatter
+import com.example.mdplpluse.data.catalog.MdplContentCatalog
+import com.example.mdplpluse.data.model.FeatureFlags
 import com.example.mdplpluse.data.model.MountainDetail
-import com.example.mdplpluse.ui.components.ForecastSparkChart
+import com.example.mdplpluse.data.model.PosForecast
+import com.example.mdplpluse.data.model.TrailGeoData
+import com.example.mdplpluse.data.model.TrailRouteOption
+import com.example.mdplpluse.data.model.TrailStatus
+import com.example.mdplpluse.data.rental.RentalMarketplaceSheetContent
 import com.example.mdplpluse.ui.components.LiquidGlass
-import com.example.mdplpluse.ui.components.MountainPhoto
-import com.example.mdplpluse.ui.components.SafetyPill
-import com.example.mdplpluse.ui.theme.CautionGold
-import com.example.mdplpluse.ui.theme.DangerCoral
-import com.example.mdplpluse.ui.theme.FrostWhite
-import com.example.mdplpluse.ui.theme.GlacierCyan
+import com.example.mdplpluse.ui.components.TrailStatusBadge
+import com.example.mdplpluse.ui.theme.ElevatedSurface
 import com.example.mdplpluse.ui.theme.JetBrainsMono
-import com.example.mdplpluse.ui.theme.MistGray
-import com.example.mdplpluse.ui.theme.SafeEmerald
-import com.example.mdplpluse.ui.theme.SummitAmber
+import com.example.mdplpluse.ui.theme.PureBlack
+import com.example.mdplpluse.ui.theme.StatusWarning
+import com.example.mdplpluse.ui.theme.TextPrimary
+import com.example.mdplpluse.ui.theme.TextSecondary
+import com.example.mdplpluse.ui.theme.TrailOrange
 import kotlin.math.roundToInt
 
+/**
+ * Screen 2 — Detail Gunung, Cuaca Per Pos & Bandingkan Jalur
+ * Top 58%: Interactive 3D topographic trail map with glowing #F07C1A trail line, checkpoint dots, and hiker avatar pins.
+ * Bottom 42%: Airy Liquid Glass sheet with status, inline stats, per-post weather strip + stale check (>6h),
+ * quick action pills ("Bandingkan Jalur", "Booking Resmi", gated "Rental Terdekat"), and full-width #F07C1A CTA.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MountainDetailScreen(
     detail: MountainDetail?,
+    geoData: TrailGeoData?,
+    selectedTrailId: String,
     isLoading: Boolean,
     isFavorite: Boolean,
     onBack: () -> Unit,
     onToggleFavorite: (String) -> Unit,
-    onOpenMap: (String) -> Unit,
+    onSelectTrail: (String) -> Unit,
+    onStartHike: (String, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
 
     if (isLoading || detail == null) {
         Box(
-            modifier = modifier.fillMaxSize(),
+            modifier = modifier
+                .fillMaxSize()
+                .background(PureBlack),
             contentAlignment = Alignment.Center
         ) {
-            CircularProgressIndicator(color = GlacierCyan)
+            CircularProgressIndicator(color = TrailOrange)
         }
         return
     }
 
+    val context = LocalContext.current
     val meta = detail.summary.meta
+    val routes = remember(meta.slug) { MdplContentCatalog.routesForMountain(meta) }
+    val activeRoute = routes.firstOrNull { it.id == selectedTrailId } ?: routes.first()
+    val trailStatus = if (detail.summary.activeWarningsCount > 0) TrailStatus.DITUTUP else activeRoute.status
+
+    var showCompareSheet by remember { mutableStateOf(false) }
+    var showRentalSheet by remember { mutableStateOf(false) }
     var selectedPosIdx by remember(meta.slug) {
         mutableIntStateOf((detail.positions.size - 1).coerceAtLeast(0))
     }
-    LaunchedEffect(detail.positions.size) {
-        if (selectedPosIdx >= detail.positions.size) {
-            selectedPosIdx = (detail.positions.size - 1).coerceAtLeast(0)
-        }
+
+    val isStale = remember(detail.updatedAt) {
+        WeatherFormatter.isDataStale(detail.updatedAt)
+    }
+    val ageHours = remember(detail.updatedAt) {
+        WeatherFormatter.hoursSinceUpdate(detail.updatedAt)
     }
 
-    val activePos = detail.positions.getOrNull(selectedPosIdx)
-    val refIdx = remember(activePos) {
-        activePos?.hourly?.indexOfFirst { it.isoTime.endsWith("T10:00") }?.takeIf { it >= 0 } ?: 0
-    }
-    val current = activePos?.hourly?.getOrNull(refIdx)
-    val aqNow = detail.airQuality.getOrNull(refIdx) ?: detail.airQuality.firstOrNull()
-    val (aqiLabel, aqiColor) = WeatherFormatter.aqiCategory(aqNow?.usAqi)
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .background(PureBlack)
+    ) {
+        val topHeight = maxHeight * 0.58f
+        val bottomHeight = maxHeight * 0.45f
 
-    val gearList = remember(current, meta.isActiveVolcano) {
-        WeatherFormatter.gearRecommendations(
-            tempC = current?.tempC ?: detail.summary.currentTempC,
-            windKmh = current?.windKmh ?: detail.summary.windKmh,
-            rainProbPct = current?.rainProbPct ?: detail.summary.rainProbPct,
-            visibilityM = current?.visibilityM ?: detail.summary.visibilityM,
-            isVolcano = meta.isActiveVolcano
-        )
-    }
-
-    Box(modifier = modifier.fillMaxSize()) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 36.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+        // TOP 58%: Interactive 3D Topographic Trail Map
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(topHeight)
+                .align(Alignment.TopCenter)
         ) {
-            // Hero Header Photo
-            item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(310.dp)
+            Interactive3DTopoCanvas(
+                geoData = geoData,
+                positions = detail.positions,
+                selectedPosIdx = selectedPosIdx,
+                modifier = Modifier.fillMaxSize()
+            )
+
+            // Smooth bottom edge blend into bottom sheet
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(72.dp)
+                    .align(Alignment.BottomCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Transparent, PureBlack)
+                        )
+                    )
+            )
+
+            // Top floating glass controls
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                LiquidGlass(cornerRadius = 50.dp) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.testTag("detail_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Kembali",
+                            tint = TextPrimary
+                        )
+                    }
+                }
+
+                LiquidGlass(
+                    cornerRadius = 50.dp,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                 ) {
-                    MountainPhoto(
-                        imageUrl = meta.imageUrl,
-                        contentDescription = meta.name,
-                        modifier = Modifier.fillMaxSize()
+                    Text(
+                        text = activeRoute.name,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TextPrimary
                     )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color(0xFF070B12).copy(alpha = 0.55f),
-                                        Color.Transparent,
-                                        Color(0xFF070B12).copy(alpha = 0.85f),
-                                        Color(0xFF070B12)
-                                    )
-                                )
-                            )
-                    )
+                }
 
-                    // Top Floating Glass Back & Favorite
+                LiquidGlass(cornerRadius = 50.dp) {
+                    IconButton(
+                        onClick = { onToggleFavorite(meta.slug) },
+                        modifier = Modifier.testTag("detail_favorite_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            contentDescription = "Simpan favorit",
+                            tint = if (isFavorite) TrailOrange else TextPrimary
+                        )
+                    }
+                }
+            }
+        }
+
+        // BOTTOM 42% (with soft 3% overlap for rounded liquid glass sheet)
+        LiquidGlass(
+            cornerRadius = 28.dp,
+            elevated = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(bottomHeight)
+                .align(Alignment.BottomCenter),
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 14.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .navigationBarsPadding(),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    // Header: Mountain Name + Status Badge
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .statusBarsPadding()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        LiquidGlass(cornerRadius = 50.dp) {
-                            IconButton(
-                                onClick = onBack,
-                                modifier = Modifier.testTag("detail_back_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = "Kembali",
-                                    tint = FrostWhite
-                                )
-                            }
-                        }
-
-                        LiquidGlass(cornerRadius = 50.dp) {
-                            IconButton(
-                                onClick = { onToggleFavorite(meta.slug) },
-                                modifier = Modifier.testTag("detail_favorite_button")
-                            ) {
-                                Icon(
-                                    imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                    contentDescription = "Simpan gunung favorit",
-                                    tint = if (isFavorite) CautionGold else FrostWhite
-                                )
-                            }
-                        }
-                    }
-
-                    // Bottom Summit Title & Temp
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 12.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            SafetyPill(level = detail.summary.safetyLevel)
-                            if (meta.isActiveVolcano) {
-                                LiquidGlass(
-                                    cornerRadius = 50.dp,
-                                    accentTint = DangerCoral,
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.LocalFireDepartment,
-                                            contentDescription = null,
-                                            tint = SummitAmber,
-                                            modifier = Modifier.size(12.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(
-                                            text = "Gunung Api",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                            color = FrostWhite
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Bottom
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Gunung ${meta.name}",
-                                    style = MaterialTheme.typography.displaySmall,
-                                    color = FrostWhite
-                                )
-                                Text(
-                                    text = "${meta.subtitle} • ${meta.mdpl} mdpl",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MistGray
-                                )
-                            }
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = current?.let { WeatherFormatter.formatTemp(it.tempC) }
-                                    ?: WeatherFormatter.formatTemp(detail.summary.currentTempC),
-                                style = MaterialTheme.typography.displayLarge.copy(
-                                    fontFamily = JetBrainsMono,
-                                    fontSize = 42.sp
-                                ),
-                                color = FrostWhite
+                                text = "Gunung ${meta.name}",
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val mdplFormatted = String.format("%,d", meta.mdpl).replace(',', '.')
+                            Text(
+                                text = "$mdplFormatted MDPL • ${activeRoute.distanceKm} km • ${activeRoute.durationHours} jam",
+                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMono),
+                                color = TextSecondary
                             )
                         }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        TrailStatusBadge(status = trailStatus)
                     }
-                }
-            }
 
-            // Active BMKG Warnings
-            if (detail.warnings.isNotEmpty()) {
-                item {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    // Last-updated timestamp + stale warning if >6h
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        detail.warnings.forEach { w ->
-                            LiquidGlass(
-                                cornerRadius = 20.dp,
-                                accentTint = DangerCoral,
-                                modifier = Modifier.fillMaxWidth(),
-                                contentPadding = PaddingValues(14.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.Top) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.WarningAmber,
-                                        contentDescription = "Peringatan dini",
-                                        tint = SummitAmber,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column {
-                                        Text(
-                                            text = w.title,
-                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = FrostWhite
-                                        )
-                                        Spacer(modifier = Modifier.height(3.dp))
-                                        Text(
-                                            text = w.description,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = Color(0xFFFFE4DA)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Per-Pos Checkpoint Selector
-            if (detail.positions.isNotEmpty()) {
-                item {
-                    Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                        Text(
-                            text = "Cuaca Per Pos Pendakian",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = FrostWhite
+                        Icon(
+                            imageVector = if (isStale) Icons.Rounded.WarningAmber else Icons.Rounded.Schedule,
+                            contentDescription = null,
+                            tint = if (isStale) StatusWarning else TextSecondary,
+                            modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = activePos?.let { "${it.name} • ${it.elevationM} mdpl (${it.timezoneAbbr})" } ?: "",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = GlacierCyan
+                            text = if (isStale) {
+                                "Data ${ageHours}j lalu • Mungkin kedaluwarsa (>6 jam)"
+                            } else {
+                                "Diperbarui ${WeatherFormatter.formatTimestamp(detail.updatedAt)}"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isStale) StatusWarning else TextSecondary
                         )
                     }
-                }
 
-                item {
+                    // Horizontal Per-Post Weather Strip (Basecamp -> Pos 1..3 -> Puncak)
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         itemsIndexed(detail.positions) { idx, pos ->
                             val selected = idx == selectedPosIdx
+                            val refHour = pos.hourly.firstOrNull { it.isoTime.endsWith("T10:00") }
+                                ?: pos.hourly.firstOrNull()
                             LiquidGlass(
-                                cornerRadius = 50.dp,
-                                accentTint = if (selected) GlacierCyan else null,
+                                cornerRadius = 18.dp,
+                                elevated = selected,
+                                accentBorder = if (selected) TrailOrange else null,
                                 modifier = Modifier
+                                    .width(120.dp)
                                     .clickable { selectedPosIdx = idx }
-                                    .testTag("pos_chip_$idx"),
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)
+                                    .testTag("pos_weather_$idx"),
+                                contentPadding = PaddingValues(10.dp)
                             ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Column {
                                     Text(
                                         text = pos.name,
-                                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
-                                        color = if (selected) FrostWhite else MistGray,
-                                        maxLines = 1
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (selected) TextPrimary else TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = "${pos.elevationM}m",
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontFamily = JetBrainsMono,
-                                            fontSize = 10.sp
+                                            fontSize = 9.sp
                                         ),
-                                        color = if (selected) GlacierCyan else MistGray.copy(alpha = 0.7f)
+                                        color = TextSecondary
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = WeatherFormatter.iconForWmo(refHour?.weatherCode ?: 3),
+                                            contentDescription = null,
+                                            tint = TextPrimary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = "${(refHour?.tempC ?: 14.0).roundToInt()}°C",
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontFamily = JetBrainsMono,
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            color = TextPrimary
+                                        )
+                                    }
+                                    Text(
+                                        text = "Angin ${(refHour?.windKmh ?: 8.0).roundToInt()} km/j",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextSecondary,
+                                        maxLines = 1
                                     )
                                 }
                             }
                         }
                     }
-                }
-            }
 
-            // Key Weather Metrics Grid
-            if (current != null) {
-                item {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            MetricTile(
-                                icon = Icons.Rounded.Thermostat,
-                                tint = SummitAmber,
-                                label = "Terasa Seperti",
-                                value = "${current.apparentTempC.roundToInt()}°C",
-                                caption = WeatherFormatter.describeWmo(current.weatherCode),
-                                modifier = Modifier.weight(1f)
-                            )
-                            MetricTile(
-                                icon = Icons.Rounded.Air,
-                                tint = GlacierCyan,
-                                label = "Angin & Gust",
-                                value = "${current.windKmh.roundToInt()}/${current.gustKmh.roundToInt()}",
-                                caption = "km/j • ${WeatherFormatter.compassDirection(current.windDirDeg)} (${current.windDirDeg}°)",
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            MetricTile(
-                                icon = Icons.Rounded.WaterDrop,
-                                tint = GlacierCyan,
-                                label = "Peluang Hujan",
-                                value = "${current.rainProbPct}%",
-                                caption = "Curah ${String.format("%.1f", current.precipitationMm)} mm",
-                                modifier = Modifier.weight(1f)
-                            )
-                            MetricTile(
-                                icon = Icons.Rounded.Opacity,
-                                tint = SafeEmerald,
-                                label = "Kelembapan",
-                                value = "${current.humidityPct}%",
-                                caption = "Embun ${current.dewPointC.roundToInt()}°C",
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            MetricTile(
-                                icon = Icons.Rounded.Visibility,
-                                tint = MistGray,
-                                label = "Jarak Pandang",
-                                value = WeatherFormatter.formatVisibility(current.visibilityM),
-                                caption = "Awan total ${current.cloudCoverPct}%",
-                                modifier = Modifier.weight(1f)
-                            )
-                            MetricTile(
-                                icon = Icons.Rounded.Cloud,
-                                tint = GlacierCyan,
-                                label = "Angin Atas 700hPa",
-                                value = current.wind700Kmh?.let { "${it.roundToInt()} km/j" } ?: "-",
-                                caption = current.temp700C?.let { "Suhu ${it.roundToInt()}°C" } ?: "Lapisan ~3000m",
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 24h Spark Chart Card
-            if (activePos != null && activePos.hourly.size >= 2) {
-                item {
-                    LiquidGlass(
-                        cornerRadius = 24.dp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        contentPadding = PaddingValues(16.dp)
-                    ) {
-                        Column {
-                            Text(
-                                text = "Tren 24 Jam (${activePos.name})",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = FrostWhite
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            ForecastSparkChart(hourly = activePos.hourly)
-                        }
-                    }
-                }
-            }
-
-            // BMKG Official 3-Hourly Forecast Strip
-            if (detail.bmkgEntries.isNotEmpty()) {
-                item {
-                    Text(
-                        text = "Prakiraan Resmi BMKG",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = FrostWhite,
-                        modifier = Modifier.padding(horizontal = 16.dp)
-                    )
-                }
-                item {
+                    // Quick Action Pills: Bandingkan Jalur, Booking Resmi, (gated) Rental Terdekat
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(detail.bmkgEntries.take(12)) { entry ->
+                        item {
                             LiquidGlass(
-                                cornerRadius = 18.dp,
-                                modifier = Modifier.width(106.dp),
-                                contentPadding = PaddingValues(12.dp)
+                                cornerRadius = 50.dp,
+                                modifier = Modifier
+                                    .clickable { showCompareSheet = true }
+                                    .testTag("detail_compare_routes"),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)
                             ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                                    Text(
-                                        text = if (entry.localDateTime.length >= 16) entry.localDateTime.substring(11, 16) else entry.localDateTime,
-                                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMono),
-                                        color = GlacierCyan
-                                    )
-                                    Spacer(modifier = Modifier.height(6.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
-                                        imageVector = WeatherFormatter.iconForWmo(entry.weatherCode),
-                                        contentDescription = entry.weatherDesc,
-                                        tint = SummitAmber,
-                                        modifier = Modifier.size(22.dp)
+                                        imageVector = Icons.Rounded.CompareArrows,
+                                        contentDescription = null,
+                                        tint = TextPrimary,
+                                        modifier = Modifier.size(15.dp)
                                     )
-                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "${entry.tempC}°C",
-                                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = JetBrainsMono),
-                                        color = FrostWhite
+                                        text = "Bandingkan Jalur",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                                        color = TextPrimary
                                     )
+                                }
+                            }
+                        }
+
+                        item {
+                            LiquidGlass(
+                                cornerRadius = 50.dp,
+                                modifier = Modifier
+                                    .clickable {
+                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(activeRoute.officialBookingUrl))
+                                        context.startActivity(intent)
+                                    }
+                                    .testTag("detail_official_booking"),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ConfirmationNumber,
+                                        contentDescription = null,
+                                        tint = TextPrimary,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = entry.weatherDesc,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MistGray,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        text = "Booking Resmi",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                                        color = TextPrimary
                                     )
-                                    Spacer(modifier = Modifier.height(4.dp))
+                                }
+                            }
+                        }
+
+                        if (FeatureFlags.ENABLE_RENTAL_MODULE) {
+                            item {
+                                LiquidGlass(
+                                    cornerRadius = 50.dp,
+                                    modifier = Modifier.clickable { showRentalSheet = true },
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)
+                                ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(
-                                            imageVector = Icons.Rounded.Navigation,
+                                            imageVector = Icons.Rounded.Storefront,
                                             contentDescription = null,
-                                            tint = MistGray,
-                                            modifier = Modifier.size(11.dp)
+                                            tint = TextPrimary,
+                                            modifier = Modifier.size(15.dp)
                                         )
-                                        Spacer(modifier = Modifier.width(2.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = "${entry.windDir} ${entry.windSpeedKmh.roundToInt()}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MistGray
+                                            text = "Rental Terdekat",
+                                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                                            color = TextPrimary
                                         )
                                     }
                                 }
@@ -516,200 +446,281 @@ fun MountainDetailScreen(
                         }
                     }
                 }
-            }
 
-            // Air Quality Card
-            item {
-                LiquidGlass(
-                    cornerRadius = 24.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    contentPadding = PaddingValues(16.dp)
-                ) {
-                    Column {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Shield,
-                                    contentDescription = null,
-                                    tint = aqiColor,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Kualitas Udara Puncak",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = FrostWhite
-                                )
-                            }
-                            Text(
-                                text = "AQI ${aqNow?.usAqi ?: "-"} • $aqiLabel",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = aqiColor
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(10.dp))
-                        LinearProgressIndicator(
-                            progress = { ((aqNow?.usAqi ?: 0) / 150f).coerceIn(0.05f, 1f) },
-                            color = aqiColor,
-                            trackColor = Color.White.copy(alpha = 0.12f),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(8.dp)
-                                .clip(RoundedCornerShape(50))
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "PM2.5: ${aqNow?.pm25?.let { String.format("%.1f", it) } ?: "-"} µg/m³",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MistGray
-                            )
-                            Text(
-                                text = "PM10: ${aqNow?.pm10?.let { String.format("%.1f", it) } ?: "-"} µg/m³",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MistGray
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = WeatherFormatter.aqiAdvice(aqNow?.usAqi),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = FrostWhite.copy(alpha = 0.85f)
-                        )
-                    }
-                }
-            }
+                Spacer(modifier = Modifier.height(8.dp))
 
-            // Smart Packing Checklist
-            item {
-                LiquidGlass(
-                    cornerRadius = 24.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    contentPadding = PaddingValues(16.dp)
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            text = "Rekomendasi Perlengkapan",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = FrostWhite
-                        )
-                        gearList.forEach { (title, note) ->
-                            Row(verticalAlignment = Alignment.Top) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CheckCircleOutline,
-                                    contentDescription = null,
-                                    tint = GlacierCyan,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Column {
-                                    Text(
-                                        text = title,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = FrostWhite
-                                    )
-                                    Text(
-                                        text = note,
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
-                                        color = MistGray
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Open Full Trail Map Button
-            item {
+                // Full-width #F07C1A CTA "Mulai Pendakian"
                 Button(
-                    onClick = { onOpenMap(meta.slug) },
-                    shape = RoundedCornerShape(20.dp),
+                    onClick = { onStartHike(meta.slug, activeRoute.id) },
+                    shape = RoundedCornerShape(22.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = GlacierCyan,
-                        contentColor = Color(0xFF04131E)
+                        containerColor = TrailOrange,
+                        contentColor = TextPrimary
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp)
-                        .height(54.dp)
-                        .testTag("detail_open_map_button")
+                        .height(52.dp)
+                        .testTag("detail_start_hike_cta")
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Map,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Buka Peta Jalur GeoJSON",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                        text = "Mulai Pendakian",
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp
+                        )
                     )
+                }
+            }
+        }
+    }
+
+    if (showCompareSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showCompareSheet = false },
+            sheetState = sheetState,
+            containerColor = ElevatedSurface,
+            contentColor = TextPrimary
+        ) {
+            CompareRoutesSheetContent(
+                mountainName = meta.name,
+                routes = routes,
+                selectedTrailId = activeRoute.id,
+                onSelectRoute = { route ->
+                    onSelectTrail(route.id)
+                    showCompareSheet = false
+                }
+            )
+        }
+    }
+
+    if (showRentalSheet && FeatureFlags.ENABLE_RENTAL_MODULE) {
+        ModalBottomSheet(
+            onDismissRequest = { showRentalSheet = false },
+            containerColor = ElevatedSurface,
+            contentColor = TextPrimary
+        ) {
+            RentalMarketplaceSheetContent(
+                mountainName = meta.name,
+                onDismiss = { showRentalSheet = false }
+            )
+        }
+    }
+}
+
+@Composable
+private fun CompareRoutesSheetContent(
+    mountainName: String,
+    routes: List<TrailRouteOption>,
+    selectedTrailId: String,
+    onSelectRoute: (TrailRouteOption) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 18.dp, end = 18.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = "Bandingkan Jalur • $mountainName",
+            style = MaterialTheme.typography.titleLarge,
+            color = TextPrimary
+        )
+        routes.forEach { route ->
+            val selected = route.id == selectedTrailId
+            LiquidGlass(
+                cornerRadius = 20.dp,
+                elevated = selected,
+                accentBorder = if (selected) TrailOrange else null,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSelectRoute(route) },
+                contentPadding = PaddingValues(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = route.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextPrimary
+                        )
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = "${route.distanceKm} km • ${route.durationHours} jam • +${route.elevationGainM}m • ${route.difficulty}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TextSecondary
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    TrailStatusBadge(status = route.status)
                 }
             }
         }
     }
 }
 
+/**
+ * Interactive 3D-tilted Topographic Trail Map with glowing #F07C1A active trail line,
+ * checkpoint dots (Basecamp, Pos 1-3, Puncak), and hiker avatar pins.
+ */
 @Composable
-private fun MetricTile(
-    icon: ImageVector,
-    tint: Color,
-    label: String,
-    value: String,
-    caption: String,
+fun Interactive3DTopoCanvas(
+    geoData: TrailGeoData?,
+    positions: List<PosForecast>,
+    selectedPosIdx: Int,
     modifier: Modifier = Modifier
 ) {
-    LiquidGlass(
-        cornerRadius = 20.dp,
-        modifier = modifier,
-        contentPadding = PaddingValues(14.dp)
+    var scale by remember { mutableFloatStateOf(1.1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+
+    Box(
+        modifier = modifier
+            .background(PureBlack)
+            .pointerInput(geoData?.mountainSlug) {
+                detectTransformGestures { _, pan, zoom, _ ->
+                    scale = (scale * zoom).coerceIn(0.8f, 5.5f)
+                    offset += pan
+                }
+            }
     ) {
-        Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = label,
-                    tint = tint,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MistGray,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val anchor = Offset(w / 2f, h * 0.52f)
+
+            // 3D perspective topographic contour ellipses
+            for (ring in 1..7) {
+                val rx = ring * 44.dp.toPx()
+                val ry = rx * 0.56f // 3D tilt foreshortening
+                drawOval(
+                    color = Color.White.copy(alpha = 0.055f),
+                    topLeft = Offset(anchor.x - rx, anchor.y - ry),
+                    size = androidx.compose.ui.geometry.Size(rx * 2f, ry * 2f),
+                    style = Stroke(width = 1.dp.toPx())
                 )
             }
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = value,
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    fontFamily = JetBrainsMono,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = FrostWhite
-            )
-            Text(
-                text = caption,
-                style = MaterialTheme.typography.labelSmall,
-                color = MistGray,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+
+            withTransform({
+                translate(left = offset.x, top = offset.y)
+                scale(scaleX = scale, scaleY = scale, pivot = anchor)
+            }) {
+                if (geoData != null && geoData.lines.isNotEmpty()) {
+                    val lonSpan = (geoData.maxLon - geoData.minLon).coerceAtLeast(0.005)
+                    val latSpan = (geoData.maxLat - geoData.minLat).coerceAtLeast(0.005)
+                    val drawW = w * 0.78f
+                    val drawH = h * 0.56f // 3D oblique compression
+                    val mapScale = minOf(drawW / lonSpan.toFloat(), drawH / latSpan.toFloat())
+                    val cx = (geoData.minLon + geoData.maxLon) / 2.0
+                    val cy = (geoData.minLat + geoData.maxLat) / 2.0
+
+                    fun project3D(lon: Double, lat: Double): Offset {
+                        val px = anchor.x + ((lon - cx) * mapScale).toFloat()
+                        val py = anchor.y - ((lat - cy) * mapScale * 0.72f).toFloat()
+                        return Offset(px, py)
+                    }
+
+                    // Secondary network trails in subtle hairline white
+                    geoData.lines.drop(1).forEach { line ->
+                        val p = Path()
+                        line.points.forEachIndexed { idx, pt ->
+                            val o = project3D(pt.lon, pt.lat)
+                            if (idx == 0) p.moveTo(o.x, o.y) else p.lineTo(o.x, o.y)
+                        }
+                        drawPath(
+                            path = p,
+                            color = Color.White.copy(alpha = 0.22f),
+                            style = Stroke(
+                                width = (1.3.dp.toPx() / scale).coerceAtLeast(0.8f),
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round
+                            )
+                        )
+                    }
+
+                    // Glowing #F07C1A active route line
+                    val primaryLines = geoData.lines.take(3)
+                    primaryLines.forEach { line ->
+                        val p = Path()
+                        line.points.forEachIndexed { idx, pt ->
+                            val o = project3D(pt.lon, pt.lat)
+                            if (idx == 0) p.moveTo(o.x, o.y) else p.lineTo(o.x, o.y)
+                        }
+                        drawPath(
+                            path = p,
+                            color = TrailOrange.copy(alpha = 0.28f),
+                            style = Stroke(
+                                width = (7.dp.toPx() / scale).coerceAtLeast(2.2f),
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round
+                            )
+                        )
+                        drawPath(
+                            path = p,
+                            color = TrailOrange,
+                            style = Stroke(
+                                width = (2.6.dp.toPx() / scale).coerceAtLeast(1.1f),
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round
+                            )
+                        )
+                    }
+                }
+
+                // Checkpoint dots (Basecamp, Pos 1-3, Puncak) & Hiker Avatar Pins
+                if (positions.isNotEmpty()) {
+                    val posPoints = positions.mapIndexed { idx, _ ->
+                        val t = if (positions.size == 1) 0.5f else idx.toFloat() / (positions.size - 1)
+                        Offset(
+                            x = w * (0.20f + 0.60f * t),
+                            y = h * (0.76f - 0.50f * t)
+                        )
+                    }
+
+                    if (geoData == null || geoData.lines.isEmpty()) {
+                        val fallbackPath = Path()
+                        posPoints.forEachIndexed { i, pt ->
+                            if (i == 0) fallbackPath.moveTo(pt.x, pt.y) else fallbackPath.lineTo(pt.x, pt.y)
+                        }
+                        drawPath(
+                            path = fallbackPath,
+                            color = TrailOrange.copy(alpha = 0.25f),
+                            style = Stroke(width = 8.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                        drawPath(
+                            path = fallbackPath,
+                            color = TrailOrange,
+                            style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                    }
+
+                    posPoints.forEachIndexed { idx, pt ->
+                        val isSelected = idx == selectedPosIdx
+                        val r = (if (isSelected) 7.dp.toPx() else 4.5.dp.toPx()) / scale
+                        drawCircle(
+                            color = if (isSelected) TrailOrange.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.22f),
+                            radius = r * 2f,
+                            center = pt
+                        )
+                        drawCircle(
+                            color = if (isSelected) TrailOrange else Color.White,
+                            radius = r,
+                            center = pt
+                        )
+                    }
+
+                    // Hiker avatar pins on trail
+                    if (posPoints.size >= 2) {
+                        val hikerPin = posPoints[posPoints.size / 2]
+                        val pinR = 9.dp.toPx() / scale
+                        drawCircle(color = Color.White, radius = pinR, center = hikerPin)
+                        drawCircle(color = TrailOrange, radius = pinR * 0.62f, center = hikerPin)
+                    }
+                }
+            }
         }
     }
 }

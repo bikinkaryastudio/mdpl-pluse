@@ -104,6 +104,22 @@ object WeatherFormatter {
         return "${pieces[2]} ${months[monthIdx]} ${pieces[0]}, $timePart"
     }
 
+    fun isDataStale(rawTimestamp: String, referenceEpochMillis: Long = System.currentTimeMillis()): Boolean {
+        return hoursSinceUpdate(rawTimestamp, referenceEpochMillis) > 6L
+    }
+
+    fun hoursSinceUpdate(rawTimestamp: String, referenceEpochMillis: Long = System.currentTimeMillis()): Long {
+        if (rawTimestamp.length < 16) return 0L
+        return try {
+            val sdf = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm", java.util.Locale.US)
+            val parsed = sdf.parse(rawTimestamp.substring(0, 16)) ?: return 0L
+            val diffHours = (referenceEpochMillis - parsed.time) / (1000L * 60L * 60L)
+            diffHours.coerceAtLeast(0L)
+        } catch (_: Exception) {
+            0L
+        }
+    }
+
     fun formatHourLabel(isoTime: String): String {
         return if (isoTime.length >= 16) isoTime.substring(11, 16) else isoTime
     }
