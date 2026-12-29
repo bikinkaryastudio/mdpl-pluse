@@ -81,3 +81,22 @@ If an Expo tool, skill, or doc leaves you guessing, forces a workaround, or give
 Never include secrets or personal data. Show the user the message and get their consent before sending. If they decline, do not ask again this session.
 
 <!-- END EXPO AGENT CLI MANAGED BLOCK -->
+# MDPL Pluse+ — AI Coding Guidelines
+
+## Tech Stack
+- Expo (SDK 58), React Native, TypeScript (`blank-typescript`).
+- SELALU gunakan `npx expo install <package>` saat menambah package native.
+- Jangan mengubah atau men-downgrade versi package di `package.json` tanpa diminta.
+
+## UI & Liquid Glass Rules (WAJIB)
+- Untuk semua elemen kaca (floating navbar, kartu info/cuaca gunung, tombol filter, pill, modal), WAJIB pakai komponen reusable **`components/LiquidGlass.tsx`** (`<LiquidGlass />`).
+- Jangan bikin ulang `BlurView` manual atau card kotak flat biasa di setiap layar.
+- Spesifikasi `<LiquidGlass />`:
+  - iOS: native `expo-glass-effect` (`GlassView`).
+  - Android: `expo-blur` (`experimentalBlurMethod="dimezisBlurView"`) + tint kaca tipis + diagonal `LinearGradient` specular sheen + directional `innerRim` border.
+- Utamakan estetika iOS / Liquid Glass: sudut membulat (`borderRadius` 20–32), kontras teks jelas di atas foto/peta gelap, spacing lega, dan animasi halus pakai `react-native-reanimated`.
+
+## Struktur & Kualitas Kode
+- Simpan komponen UI reusable di folder `components/`.
+- Pastikan semua kode bebas error TypeScript (tidak ada `any` sembarangan atau import yang tidak terpakai).
+- Jangan menjalankan atau menyarankan pengujian efek glass hanya di Expo Go — gunakan development build (`npx expo run:android`).
