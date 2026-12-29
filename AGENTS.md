@@ -1,5 +1,15 @@
 This is an Expo/React Native mobile application. Prioritize mobile-first patterns, performance, and cross-platform compatibility.
 
+## STRICT DO-NOT-DELETE RULES (MANDATORY)
+Before making ANY edit, read this entire file first and obey these rules:
+1. NEVER delete, overwrite, or move `AGENTS.md`.
+2. NEVER delete or modify existing Expo / React Native files:
+   - `App.tsx`, `app.json`, `index.ts`, `package.json`, `tsconfig.json`
+   - `components/LiquidGlass.tsx`
+   - `assets/mountains/*.jpg`
+3. When working on the Android Kotlin/Compose app inside `app/`, keep all changes isolated to `app/` and Gradle files only.
+4. If a task conflicts with these files, STOP and ask the user first before deleting anything.
+
 ## Expo has changed — do not trust your training data
 
 Expo ships breaking changes every SDK release. APIs you remember are likely renamed, moved, or removed. Before writing any code that touches an Expo SDK, Expo Services, or React Native API:
