@@ -16,6 +16,7 @@ import com.example.mdplpluse.data.model.MountainDetail
 import com.example.mdplpluse.data.model.MountainRegion
 import com.example.mdplpluse.data.model.MountainSummary
 import com.example.mdplpluse.data.model.NusantaraPeak
+import com.example.mdplpluse.data.model.PosForecast
 import com.example.mdplpluse.data.model.SafetyLevel
 import com.example.mdplpluse.data.model.StempelPapasan
 import com.example.mdplpluse.data.model.TrailGeoData
@@ -25,15 +26,20 @@ import com.example.mdplpluse.data.sync.TrailReportEntity
 import com.example.mdplpluse.data.sync.ValidationState
 import com.example.mdplpluse.tracking.LiveLocationSnapshot
 import com.example.mdplpluse.tracking.LiveTrackService
+import com.example.mdplpluse.ui.components.MapTileLayer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.random.Random
 
 data class MdplUiState(
     val isLoading: Boolean = true,
@@ -49,43 +55,46 @@ data class MdplUiState(
     val nusantaraPeaks: List<NusantaraPeak> = emptyList(),
     val nusantaraVolcanoOnly: Boolean = false,
 
-    // Screen 2: Detail Gunung + 58% 3D Map + Trail Selection
+    // Screen 2: Detail Gunung + Real 3D Map + Trail Selection
     val activeDetail: MountainDetail? = null,
     val detailGeoData: TrailGeoData? = null,
     val detailLoading: Boolean = false,
     val selectedTrailId: String = "selo",
 
-    // Screen 3: Live CCTV
+    // Screen 3: Live CCTV (honestly empty when no verified streams are linked)
     val cctvStations: List<CctvStation> = MdplContentCatalog.cctvStations,
-    val selectedCctvId: String = MdplContentCatalog.cctvStations.first().id,
+    val selectedCctvId: String = "",
     val cctvFeedbackMessage: String? = null,
 
-    // Screen 4: Pos Hunter & Rewards
-    val confirmedXp: Int = 890,
+    // Screen 4: Pos Hunter & Rewards (starts honestly at 0 XP)
+    val confirmedXp: Int = 0,
     val dailyWeatherClaimed: Boolean = false,
     val streak7Claimed: Boolean = false,
     val claimedTierIds: Set<String> = emptySet(),
     val hunterFeedbackMessage: String? = null,
 
-    // Screen 5: Live Track, Offline Sync, Kompas, Stempel Papasan & Battery Guard
+    // Screen 5: Live Track, Real Map, Offline Sync, Kompas, Stempel Papasan & Battery Guard
     val selectedMapSlug: String = "merbabu",
     val mapGeoData: TrailGeoData? = null,
+    val mapPositions: List<PosForecast> = emptyList(),
+    val mapTileLayer: MapTileLayer = MapTileLayer.SATELLITE,
     val mapLoading: Boolean = false,
     val isTrackingActive: Boolean = false,
     val trackingElapsedSec: Long = 0L,
+    val trackedDistanceKm: Double = 0.0,
     val trackingTrailId: String = "selo",
     val liveLocation: LiveLocationSnapshot? = null,
     val batteryLevelPct: Int = 100,
     val lowBatteryOverride: Boolean? = null,
     val syncQueue: List<TrailReportEntity> = emptyList(),
-    val stempels: List<StempelPapasan> = MdplContentCatalog.defaultStempels,
-    val stempelTodayCount: Int = 1,
-    val myPapasanCode: String = "6418",
+    val stempels: List<StempelPapasan> = emptyList(),
+    val stempelTodayCount: Int = 0,
+    val myPapasanCode: String = "",
     val trackFeedbackMessage: String? = null,
 
-    // Screen 6: Profile, Monthly Journals & Couple Summit Card
-    val journals: List<MonthlyJournalEntry> = MdplContentCatalog.defaultMonthlyJournals,
-    val coupleSummitCard: CoupleSummitCard = MdplContentCatalog.defaultCoupleSummitCard
+    // Screen 6: Profile, Monthly Journals & Couple Summit Card (honest empty states)
+    val journals: List<MonthlyJournalEntry> = emptyList(),
+    val coupleSummitCard: CoupleSummitCard? = null
 ) {
     val pendingXp: Int
         get() = syncQueue.filter { it.status == SyncStatus.PENDING }.sumOf { it.xpAwarded }
@@ -109,17 +118,22 @@ class MdplViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = MountainRepository(application.applicationContext)
     private val syncRepository = OfflineSyncQueueRepository(application.applicationContext)
     private val prefs = application.getSharedPreferences("mdpl_prefs", Context.MODE_PRIVATE)
+    private var lastTrackPoint: LiveLocationSnapshot? = null
 
     private val _uiState = MutableStateFlow(
         MdplUiState(
-            favorites = prefs.getStringSet("favorite_slugs", setOf("merbabu", "semeru", "rinjani"))
-                ?.toSet() ?: emptySet(),
-            confirmedXp = prefs.getInt("confirmed_xp", 890),
+            favorites = prefs.getStringSet("favorite_slugs", emptySet())?.toSet() ?: emptySet(),
+            confirmedXp = prefs.getInt("confirmed_xp", 0),
             dailyWeatherClaimed = prefs.getBoolean("daily_weather_claimed", false),
             streak7Claimed = prefs.getBoolean("streak_7_claimed", false),
             claimedTierIds = prefs.getStringSet("claimed_tier_ids", emptySet())?.toSet() ?: emptySet(),
             batteryLevelPct = readBatteryPercent(application.applicationContext),
-            syncQueue = syncRepository.loadQueue()
+            syncQueue = syncRepository.loadQueue(),
+            stempels = loadStempelsFromPrefs(),
+            stempelTodayCount = countTodayStempels(loadStempelsFromPrefs()),
+            myPapasanCode = getOrGeneratePapasanCode(),
+            journals = loadJournalsFromPrefs(),
+            coupleSummitCard = loadCoupleCardFromPrefs()
         )
     )
     val uiState: StateFlow<MdplUiState> = _uiState.asStateFlow()
@@ -130,17 +144,41 @@ class MdplViewModel(application: Application) : AndroidViewModel(application) {
         observeLiveLocation()
     }
 
+    private fun getOrGeneratePapasanCode(): String {
+        val existing = prefs.getString("my_papasan_code", null)
+        if (!existing.isNullOrBlank() && existing.length == 4) return existing
+        val generated = String.format(Locale.US, "%04d", Random.nextInt(1000, 9999))
+        prefs.edit().putString("my_papasan_code", generated).apply()
+        return generated
+    }
+
     private fun readBatteryPercent(context: Context): Int {
         val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
-        val pct = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: 85
-        return if (pct in 1..100) pct else 85
+        val pct = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: 100
+        return if (pct in 1..100) pct else 100
     }
 
     private fun observeLiveLocation() {
         viewModelScope.launch {
             LiveTrackService.latestLocation.collect { snapshot ->
                 if (snapshot != null) {
-                    _uiState.update { it.copy(liveLocation = snapshot) }
+                    val prev = lastTrackPoint
+                    val deltaKm = if (_uiState.value.isTrackingActive && prev != null) {
+                        val d = MountainRepository.haversineKm(
+                            prev.latitude, prev.longitude,
+                            snapshot.latitude, snapshot.longitude
+                        )
+                        if (d in 0.005..2.0) d else 0.0
+                    } else {
+                        0.0
+                    }
+                    lastTrackPoint = snapshot
+                    _uiState.update {
+                        it.copy(
+                            liveLocation = snapshot,
+                            trackedDistanceKm = it.trackedDistanceKm + deltaKm
+                        )
+                    }
                 }
             }
         }
@@ -163,14 +201,18 @@ class MdplViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val summaries = repository.loadAllSummaries()
                 val warnings = repository.loadAllWarnings()
+                val initialSlug = summaries.firstOrNull { it.meta.slug == "merbabu" }?.meta?.slug
+                    ?: summaries.firstOrNull()?.meta?.slug
+                    ?: "merbabu"
                 _uiState.update {
                     it.copy(
                         isLoading = false,
                         summaries = summaries,
-                        warnings = warnings
+                        warnings = warnings,
+                        selectedMapSlug = initialSlug
                     )
                 }
-                selectMapMountain("merbabu")
+                selectMapMountain(initialSlug)
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(
@@ -199,6 +241,10 @@ class MdplViewModel(application: Application) : AndroidViewModel(application) {
                 }
             )
         }
+    }
+
+    fun setMapTileLayer(layer: MapTileLayer) {
+        _uiState.update { it.copy(mapTileLayer = layer) }
     }
 
     fun setTrackFeedback(message: String) {
@@ -283,17 +329,26 @@ class MdplViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             val geo = repository.loadTrailGeoData(slug)
-            _uiState.update { it.copy(mapGeoData = geo, mapLoading = false) }
+            val detail = repository.loadMountainDetail(slug)
+            _uiState.update {
+                it.copy(
+                    mapGeoData = geo,
+                    mapPositions = detail?.positions ?: emptyList(),
+                    mapLoading = false
+                )
+            }
         }
     }
 
     fun startLiveTracking(slug: String, trailId: String) {
         selectMapMountain(slug, trailId)
+        lastTrackPoint = null
         _uiState.update {
             it.copy(
                 isTrackingActive = true,
                 trackingElapsedSec = 0L,
-                trackFeedbackMessage = "Live Track aktif (GPS adaptif 12d/15m) • Stempel Papasan siap"
+                trackedDistanceKm = 0.0,
+                trackFeedbackMessage = "Live Track aktif (GPS adaptif 12d/15m)"
             )
         }
     }
@@ -311,6 +366,61 @@ class MdplViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun finishAndSaveHikeToJournal() {
+        val state = _uiState.value
+        val active = state.summaries.firstOrNull { it.meta.slug == state.selectedMapSlug } ?: return
+        val cal = Calendar.getInstance()
+        val monthNames = arrayOf(
+            "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+            "Juli", "Agustus", "September", "Oktober", "November", "Desember"
+        )
+        val monthName = monthNames[cal.get(Calendar.MONTH)]
+        val year = cal.get(Calendar.YEAR)
+        val roundedKm = Math.round(state.trackedDistanceKm * 10.0) / 10.0
+
+        val newEntry = MonthlyJournalEntry(
+            id = "j_${System.currentTimeMillis()}",
+            monthName = monthName,
+            year = year,
+            mountainSlug = active.meta.slug,
+            mountainName = "Gunung ${active.meta.name}",
+            mdpl = active.meta.mdpl,
+            peaksCount = 1,
+            totalKm = roundedKm,
+            highlightNote = "Durasi ${state.trackingElapsedSec / 60} menit • Jalur ${state.trackingTrailId}"
+        )
+        val updated = listOf(newEntry) + state.journals
+        saveJournalsToPrefs(updated)
+        lastTrackPoint = null
+        _uiState.update {
+            it.copy(
+                isTrackingActive = false,
+                journals = updated,
+                trackFeedbackMessage = "Pendakian ${active.meta.name} tersimpan ke Jurnal $monthName."
+            )
+        }
+    }
+
+    fun createCoupleSummitCard(hikerOne: String, hikerTwo: String, mountainSlug: String) {
+        val active = _uiState.value.summaries.firstOrNull { it.meta.slug == mountainSlug }
+            ?: _uiState.value.summaries.firstOrNull()
+            ?: return
+        val route = MdplContentCatalog.routesForMountain(active.meta).firstOrNull()?.name ?: "Jalur Utama"
+        val dateLabel = SimpleDateFormat("dd MMM yyyy", Locale("id", "ID")).format(Date())
+        val card = CoupleSummitCard(
+            hikerOne = hikerOne.trim(),
+            hikerTwo = hikerTwo.trim(),
+            mountainSlug = active.meta.slug,
+            mountainName = "Gunung ${active.meta.name}",
+            mdpl = active.meta.mdpl,
+            dateLabel = dateLabel,
+            routeName = route,
+            sharedCode = _uiState.value.myPapasanCode
+        )
+        saveCoupleCardToPrefs(card)
+        _uiState.update { it.copy(coupleSummitCard = card) }
+    }
+
     fun selectCctvStation(stationId: String) {
         _uiState.update { it.copy(selectedCctvId = stationId, cctvFeedbackMessage = null) }
     }
@@ -318,15 +428,15 @@ class MdplViewModel(application: Application) : AndroidViewModel(application) {
     fun submitVisualCctvReport(conditionLabel: String) {
         val station = _uiState.value.cctvStations.firstOrNull { it.id == _uiState.value.selectedCctvId }
             ?: return
-        val summary = _uiState.value.summaries.firstOrNull { it.meta.slug == station.mountainSlug }
+        val summary = _uiState.value.summaries.firstOrNull { it.meta.slug == station.mountainSlug } ?: return
         val updatedQueue = syncRepository.enqueueReport(
             mountainId = station.mountainSlug,
             trailId = station.id,
             category = "Kondisi Visual CCTV",
             note = "$conditionLabel — ${station.stationName}",
-            latitude = summary?.meta?.lat ?: -7.455,
-            longitude = summary?.meta?.lon ?: 110.440,
-            mdpl = station.elevationM,
+            latitude = summary.meta.lat,
+            longitude = summary.meta.lon,
+            mdpl = summary.meta.mdpl,
             compressedBytesSize = 0,
             xpAwarded = 25
         )
@@ -417,9 +527,9 @@ class MdplViewModel(application: Application) : AndroidViewModel(application) {
         val state = _uiState.value
         val activeMountain = state.summaries.firstOrNull { it.meta.slug == state.selectedMapSlug }
         val liveGps = state.liveLocation
-        val lat = liveGps?.latitude ?: activeMountain?.meta?.lat ?: -7.4550
-        val lon = liveGps?.longitude ?: activeMountain?.meta?.lon ?: 110.4400
-        val mdpl = liveGps?.altitudeM?.takeIf { it > 0 } ?: activeMountain?.meta?.mdpl ?: 3145
+        val lat = liveGps?.latitude ?: activeMountain?.meta?.lat ?: 0.0
+        val lon = liveGps?.longitude ?: activeMountain?.meta?.lon ?: 0.0
+        val mdpl = liveGps?.altitudeM?.takeIf { it > 0 } ?: activeMountain?.meta?.mdpl ?: 0
         val isMock = liveGps?.isMockLocation ?: false
 
         val updatedQueue = syncRepository.enqueueReport(
@@ -531,20 +641,22 @@ class MdplViewModel(application: Application) : AndroidViewModel(application) {
             code = cleanCode,
             partnerName = resolvedHandle,
             mountainSlug = state.selectedMapSlug,
-            mountainName = "Gunung ${activeMountain?.meta?.name ?: "Merbabu"}",
-            mdpl = activeMountain?.meta?.mdpl ?: 3145,
+            mountainName = "Gunung ${activeMountain?.meta?.name ?: state.selectedMapSlug}",
+            mdpl = activeMountain?.meta?.mdpl ?: 0,
             xpEarned = 30,
             timestampLabel = "On-Trail • $timeLabel",
             createdAtEpochMs = nowMs
         )
+        val updatedStempels = listOf(newStamp) + state.stempels
+        saveStempelsToPrefs(updatedStempels)
         val newConfirmed = state.confirmedXp + 30
         prefs.edit().putInt("confirmed_xp", newConfirmed).apply()
         _uiState.update {
             it.copy(
-                stempels = listOf(newStamp) + it.stempels,
-                stempelTodayCount = it.stempelTodayCount + 1,
+                stempels = updatedStempels,
+                stempelTodayCount = countTodayStempels(updatedStempels),
                 confirmedXp = newConfirmed,
-                trackFeedbackMessage = "Stempel Papasan berhasil! +30 XP (${it.stempelTodayCount + 1}/5 hari ini)"
+                trackFeedbackMessage = "Stempel Papasan berhasil! +30 XP (${countTodayStempels(updatedStempels)}/5 hari ini)"
             )
         }
     }
@@ -560,4 +672,133 @@ class MdplViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun retry() = loadInitialData()
+
+    private fun countTodayStempels(list: List<StempelPapasan>): Int {
+        val todayCal = Calendar.getInstance()
+        val year = todayCal.get(Calendar.YEAR)
+        val day = todayCal.get(Calendar.DAY_OF_YEAR)
+        return list.count { s ->
+            val c = Calendar.getInstance().apply { timeInMillis = s.createdAtEpochMs }
+            c.get(Calendar.YEAR) == year && c.get(Calendar.DAY_OF_YEAR) == day
+        }
+    }
+
+    private fun saveJournalsToPrefs(items: List<MonthlyJournalEntry>) {
+        val arr = JSONArray()
+        items.forEach { j ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", j.id)
+                    put("monthName", j.monthName)
+                    put("year", j.year)
+                    put("mountainSlug", j.mountainSlug)
+                    put("mountainName", j.mountainName)
+                    put("mdpl", j.mdpl)
+                    put("peaksCount", j.peaksCount)
+                    put("totalKm", j.totalKm)
+                    put("highlightNote", j.highlightNote)
+                }
+            )
+        }
+        prefs.edit().putString("real_journals", arr.toString()).apply()
+    }
+
+    private fun loadJournalsFromPrefs(): List<MonthlyJournalEntry> {
+        val raw = prefs.getString("real_journals", null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                MonthlyJournalEntry(
+                    id = o.optString("id"),
+                    monthName = o.optString("monthName"),
+                    year = o.optInt("year"),
+                    mountainSlug = o.optString("mountainSlug"),
+                    mountainName = o.optString("mountainName"),
+                    mdpl = o.optInt("mdpl"),
+                    peaksCount = o.optInt("peaksCount"),
+                    totalKm = o.optDouble("totalKm"),
+                    highlightNote = o.optString("highlightNote")
+                )
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun saveStempelsToPrefs(items: List<StempelPapasan>) {
+        val arr = JSONArray()
+        items.forEach { s ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", s.id)
+                    put("code", s.code)
+                    put("partnerName", s.partnerName)
+                    put("mountainSlug", s.mountainSlug)
+                    put("mountainName", s.mountainName)
+                    put("mdpl", s.mdpl)
+                    put("xpEarned", s.xpEarned)
+                    put("timestampLabel", s.timestampLabel)
+                    put("createdAtEpochMs", s.createdAtEpochMs)
+                }
+            )
+        }
+        prefs.edit().putString("real_stempels", arr.toString()).apply()
+    }
+
+    private fun loadStempelsFromPrefs(): List<StempelPapasan> {
+        val raw = prefs.getString("real_stempels", null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                StempelPapasan(
+                    id = o.optString("id"),
+                    code = o.optString("code"),
+                    partnerName = o.optString("partnerName"),
+                    mountainSlug = o.optString("mountainSlug"),
+                    mountainName = o.optString("mountainName"),
+                    mdpl = o.optInt("mdpl"),
+                    xpEarned = o.optInt("xpEarned"),
+                    timestampLabel = o.optString("timestampLabel"),
+                    createdAtEpochMs = o.optLong("createdAtEpochMs")
+                )
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun saveCoupleCardToPrefs(card: CoupleSummitCard) {
+        val obj = JSONObject().apply {
+            put("hikerOne", card.hikerOne)
+            put("hikerTwo", card.hikerTwo)
+            put("mountainSlug", card.mountainSlug)
+            put("mountainName", card.mountainName)
+            put("mdpl", card.mdpl)
+            put("dateLabel", card.dateLabel)
+            put("routeName", card.routeName)
+            put("sharedCode", card.sharedCode)
+        }
+        prefs.edit().putString("real_couple_card", obj.toString()).apply()
+    }
+
+    private fun loadCoupleCardFromPrefs(): CoupleSummitCard? {
+        val raw = prefs.getString("real_couple_card", null) ?: return null
+        return try {
+            val o = JSONObject(raw)
+            CoupleSummitCard(
+                hikerOne = o.optString("hikerOne"),
+                hikerTwo = o.optString("hikerTwo"),
+                mountainSlug = o.optString("mountainSlug"),
+                mountainName = o.optString("mountainName"),
+                mdpl = o.optInt("mdpl"),
+                dateLabel = o.optString("dateLabel"),
+                routeName = o.optString("routeName"),
+                sharedCode = o.optString("sharedCode")
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
 }

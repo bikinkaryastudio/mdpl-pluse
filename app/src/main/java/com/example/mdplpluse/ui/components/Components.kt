@@ -40,6 +40,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -96,45 +99,66 @@ fun PureBlackBackdrop(modifier: Modifier = Modifier) {
 }
 
 /**
- * Small brand logo mark ("MDPL Pluse+") using Forest Green #1C3022 ONLY inside the logo emblem.
+ * Minimalist "M" mountain line logo mark drawn directly on top of hero imagery
+ * (no dark square box, no adjacent text by default for the clean Figma / Netflix top bar).
  */
 @Composable
 fun MdplLogoMark(
     modifier: Modifier = Modifier,
-    showLabel: Boolean = true
+    showLabel: Boolean = false,
+    withBadge: Boolean = false
 ) {
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(32.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(ForestBrand),
-            contentAlignment = Alignment.Center
-        ) {
-            Canvas(modifier = Modifier.size(18.dp)) {
+        val markCanvas: @Composable () -> Unit = {
+            Canvas(modifier = Modifier.size(width = 30.dp, height = 22.dp)) {
                 val w = size.width
                 val h = size.height
                 val mountainM = Path().apply {
-                    moveTo(w * 0.08f, h * 0.82f)
-                    lineTo(w * 0.34f, h * 0.22f)
-                    lineTo(w * 0.50f, h * 0.54f)
-                    lineTo(w * 0.68f, h * 0.18f)
-                    lineTo(w * 0.92f, h * 0.82f)
+                    moveTo(w * 0.06f, h * 0.86f)
+                    lineTo(w * 0.30f, h * 0.22f)
+                    lineTo(w * 0.48f, h * 0.62f)
+                    lineTo(w * 0.68f, h * 0.14f)
+                    lineTo(w * 0.94f, h * 0.86f)
                 }
+                // Soft shadow stroke directly under mark for crisp legibility over bright sky
+                drawPath(
+                    path = mountainM,
+                    color = Color.Black.copy(alpha = 0.42f),
+                    style = Stroke(
+                        width = 4.2.dp.toPx(),
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round
+                    )
+                )
                 drawPath(
                     path = mountainM,
                     color = Color.White,
                     style = Stroke(
-                        width = 2.1.dp.toPx(),
+                        width = 2.6.dp.toPx(),
                         cap = StrokeCap.Round,
                         join = StrokeJoin.Round
                     )
                 )
             }
         }
+
+        if (withBadge) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(ForestBrand),
+                contentAlignment = Alignment.Center
+            ) {
+                markCanvas()
+            }
+        } else {
+            markCanvas()
+        }
+
         if (showLabel) {
             Spacer(modifier = Modifier.width(10.dp))
             Text(
@@ -174,6 +198,13 @@ fun MountainPhoto(
     )
 }
 
+/**
+ * True translucent frosted Liquid Glass Floating Bottom Navigation Bar:
+ * - Real-time RenderEffect blur on Android 12+ via GraphicsLayer backdrop sampling
+ * - Crisp 1dp top-left specular white hairline border
+ * - Monochrome iOS style: active tab uses soft white frosted pill + crisp white icon/label (no orange)
+ * - Tiny Trail Orange dot only when Live Track is actively recording on Peta 3D
+ */
 @Composable
 fun FloatingGlassNavBar(
     currentTab: AppTab,
@@ -189,8 +220,12 @@ fun FloatingGlassNavBar(
         contentAlignment = Alignment.Center
     ) {
         LiquidGlass(
-            cornerRadius = 28.dp,
+            cornerRadius = 32.dp,
             elevated = true,
+            tint = GlassTint.DARK,
+            blurRadius = 26.dp,
+            useBackdropBlur = true,
+            shadowElevation = 14.dp,
             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 5.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -202,12 +237,12 @@ fun FloatingGlassNavBar(
                 AppTab.entries.forEach { tab ->
                     val selected = tab == currentTab
                     val tint by animateColorAsState(
-                        targetValue = if (selected) TrailOrange else TextSecondary,
+                        targetValue = if (selected) Color.White else Color.White.copy(alpha = 0.62f),
                         animationSpec = spring(),
                         label = "navTint"
                     )
                     val pillBg by animateColorAsState(
-                        targetValue = if (selected) Color.White.copy(alpha = 0.08f) else Color.Transparent,
+                        targetValue = if (selected) Color.White.copy(alpha = 0.16f) else Color.Transparent,
                         animationSpec = spring(),
                         label = "navPill"
                     )
@@ -215,11 +250,30 @@ fun FloatingGlassNavBar(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(22.dp))
+                            .clip(RoundedCornerShape(26.dp))
                             .background(pillBg)
+                            .then(
+                                if (selected) {
+                                    Modifier.drawBehind {
+                                        val r = 26.dp.toPx()
+                                        drawRoundRect(
+                                            brush = Brush.verticalGradient(
+                                                colors = listOf(
+                                                    Color.White.copy(alpha = 0.34f),
+                                                    Color.White.copy(alpha = 0.06f)
+                                                )
+                                            ),
+                                            cornerRadius = CornerRadius(r, r),
+                                            style = Stroke(width = 0.8.dp.toPx())
+                                        )
+                                    }
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .clickable { onSelect(tab) }
                             .testTag("nav_${tab.route}")
-                            .padding(vertical = 8.dp),
+                            .padding(vertical = 9.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -234,7 +288,7 @@ fun FloatingGlassNavBar(
                                     Box(
                                         modifier = Modifier
                                             .align(Alignment.TopEnd)
-                                            .size(7.dp)
+                                            .size(6.dp)
                                             .background(TrailOrange, CircleShape)
                                     )
                                 }
@@ -377,7 +431,7 @@ fun MountainListCard(
                         )
                         Spacer(modifier = Modifier.width(2.dp))
                         Text(
-                            text = "${summary.rainProbPct}%",
+                            text = summary.rainProbPct?.let { "$it%" } ?: "—",
                             style = MaterialTheme.typography.labelMedium,
                             color = TextSecondary
                         )
@@ -391,7 +445,7 @@ fun MountainListCard(
                         )
                         Spacer(modifier = Modifier.width(2.dp))
                         Text(
-                            text = "${summary.windKmh.roundToInt()}",
+                            text = summary.windKmh?.let { "${it.roundToInt()}" } ?: "—",
                             style = MaterialTheme.typography.labelMedium,
                             color = TextSecondary
                         )

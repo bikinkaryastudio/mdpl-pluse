@@ -28,9 +28,7 @@ data class CctvStation(
     val stationName: String,
     val cameraLabel: String,
     val agency: String,
-    val elevationM: Int,
-    val visibilityNote: String,
-    val windNote: String
+    val streamUrl: String? = null
 )
 
 enum class RewardKind {

@@ -3,10 +3,8 @@ package com.example.mdplpluse.ui.screens
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -23,11 +21,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -38,8 +33,6 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -50,23 +43,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -77,12 +61,14 @@ import com.example.mdplpluse.data.WeatherFormatter
 import com.example.mdplpluse.data.catalog.MdplContentCatalog
 import com.example.mdplpluse.data.model.FeatureFlags
 import com.example.mdplpluse.data.model.MountainDetail
-import com.example.mdplpluse.data.model.PosForecast
 import com.example.mdplpluse.data.model.TrailGeoData
 import com.example.mdplpluse.data.model.TrailRouteOption
 import com.example.mdplpluse.data.model.TrailStatus
 import com.example.mdplpluse.data.rental.RentalMarketplaceSheetContent
+import com.example.mdplpluse.ui.components.GlassTint
 import com.example.mdplpluse.ui.components.LiquidGlass
+import com.example.mdplpluse.ui.components.MapTileLayer
+import com.example.mdplpluse.ui.components.RealTopoMapView
 import com.example.mdplpluse.ui.components.TrailStatusBadge
 import com.example.mdplpluse.ui.theme.ElevatedSurface
 import com.example.mdplpluse.ui.theme.JetBrainsMono
@@ -91,13 +77,13 @@ import com.example.mdplpluse.ui.theme.StatusWarning
 import com.example.mdplpluse.ui.theme.TextPrimary
 import com.example.mdplpluse.ui.theme.TextSecondary
 import com.example.mdplpluse.ui.theme.TrailOrange
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * Screen 2 — Detail Gunung, Cuaca Per Pos & Bandingkan Jalur
- * Top 58%: Interactive 3D topographic trail map with glowing #F07C1A trail line, checkpoint dots, and hiker avatar pins.
- * Bottom 42%: Airy Liquid Glass sheet with status, inline stats, per-post weather strip + stale check (>6h),
- * quick action pills ("Bandingkan Jalur", "Booking Resmi", gated "Rental Terdekat"), and full-width #F07C1A CTA.
+ * Screen 2 — Detail Gunung, Real 3D Satellite/Topo Map & Cuaca Per Pos
+ * Displays strictly real GeoJSON trail data, real Open-Meteo/BMKG timestamps, and honest
+ * fallbacks when BMKG JSON or weather fields are unavailable.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -122,7 +108,7 @@ fun MountainDetailScreen(
                 .background(PureBlack),
             contentAlignment = Alignment.Center
         ) {
-            CircularProgressIndicator(color = TrailOrange)
+            CircularProgressIndicator(color = Color.White)
         }
         return
     }
@@ -133,8 +119,13 @@ fun MountainDetailScreen(
     val activeRoute = routes.firstOrNull { it.id == selectedTrailId } ?: routes.first()
     val trailStatus = if (detail.summary.activeWarningsCount > 0) TrailStatus.DITUTUP else activeRoute.status
 
+    val totalGeoKm = remember(geoData) {
+        geoData?.lines?.sumOf { it.lengthKm }?.takeIf { it > 0.1 }
+    }
+
     var showCompareSheet by remember { mutableStateOf(false) }
     var showRentalSheet by remember { mutableStateOf(false) }
+    var tileLayer by remember { mutableStateOf(MapTileLayer.SATELLITE) }
     var selectedPosIdx by remember(meta.slug) {
         mutableIntStateOf((detail.positions.size - 1).coerceAtLeast(0))
     }
@@ -151,28 +142,32 @@ fun MountainDetailScreen(
             .fillMaxSize()
             .background(PureBlack)
     ) {
-        val topHeight = maxHeight * 0.58f
-        val bottomHeight = maxHeight * 0.45f
+        val topHeight = maxHeight * 0.56f
+        val bottomHeight = maxHeight * 0.47f
 
-        // TOP 58%: Interactive 3D Topographic Trail Map
+        // TOP 56%: Real Interactive Satellite/Topographic Map with actual jalur.geojson
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(topHeight)
                 .align(Alignment.TopCenter)
         ) {
-            Interactive3DTopoCanvas(
+            RealTopoMapView(
+                centerLat = meta.lat,
+                centerLon = meta.lon,
                 geoData = geoData,
                 positions = detail.positions,
                 selectedPosIdx = selectedPosIdx,
+                tileLayer = tileLayer,
+                pitchDegrees = 48.0,
+                interactive = true,
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Smooth bottom edge blend into bottom sheet
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(72.dp)
+                    .height(64.dp)
                     .align(Alignment.BottomCenter)
                     .background(
                         Brush.verticalGradient(
@@ -190,7 +185,7 @@ fun MountainDetailScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                LiquidGlass(cornerRadius = 50.dp) {
+                LiquidGlass(cornerRadius = 50.dp, tint = GlassTint.DARK) {
                     IconButton(
                         onClick = onBack,
                         modifier = Modifier.testTag("detail_back_button")
@@ -198,23 +193,27 @@ fun MountainDetailScreen(
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "Kembali",
-                            tint = TextPrimary
+                            tint = Color.White
                         )
                     }
                 }
 
                 LiquidGlass(
                     cornerRadius = 50.dp,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    tint = GlassTint.DARK,
+                    modifier = Modifier.clickable {
+                        tileLayer = if (tileLayer == MapTileLayer.SATELLITE) MapTileLayer.TOPO else MapTileLayer.SATELLITE
+                    },
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                 ) {
                     Text(
-                        text = activeRoute.name,
+                        text = "${activeRoute.name} · ${tileLayer.label}",
                         style = MaterialTheme.typography.labelMedium,
-                        color = TextPrimary
+                        color = Color.White
                     )
                 }
 
-                LiquidGlass(cornerRadius = 50.dp) {
+                LiquidGlass(cornerRadius = 50.dp, tint = GlassTint.DARK) {
                     IconButton(
                         onClick = { onToggleFavorite(meta.slug) },
                         modifier = Modifier.testTag("detail_favorite_button")
@@ -222,16 +221,17 @@ fun MountainDetailScreen(
                         Icon(
                             imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                             contentDescription = "Simpan favorit",
-                            tint = if (isFavorite) TrailOrange else TextPrimary
+                            tint = if (isFavorite) TrailOrange else Color.White
                         )
                     }
                 }
             }
         }
 
-        // BOTTOM 42% (with soft 3% overlap for rounded liquid glass sheet)
+        // BOTTOM 47%: Translucent Liquid Glass detail sheet
         LiquidGlass(
             cornerRadius = 28.dp,
+            tint = GlassTint.DARK,
             elevated = true,
             modifier = Modifier
                 .fillMaxWidth()
@@ -251,7 +251,6 @@ fun MountainDetailScreen(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // Header: Mountain Name + Status Badge
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -261,13 +260,18 @@ fun MountainDetailScreen(
                             Text(
                                 text = "Gunung ${meta.name}",
                                 style = MaterialTheme.typography.headlineMedium,
-                                color = TextPrimary,
+                                color = Color.White,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             val mdplFormatted = String.format("%,d", meta.mdpl).replace(',', '.')
+                            val geoMeta = if (geoData != null && totalGeoKm != null) {
+                                String.format(Locale.US, " · %.1f km data jalur OSM", totalGeoKm)
+                            } else {
+                                " · ${detail.positions.size} pos cuaca"
+                            }
                             Text(
-                                text = "$mdplFormatted MDPL • ${activeRoute.distanceKm} km • ${activeRoute.durationHours} jam",
+                                text = "$mdplFormatted MDPL$geoMeta",
                                 style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMono),
                                 color = TextSecondary
                             )
@@ -276,10 +280,10 @@ fun MountainDetailScreen(
                         TrailStatusBadge(status = trailStatus)
                     }
 
-                    // Last-updated timestamp + stale warning if >6h
+                    // Real JSON timestamp + BMKG fallback disclosure
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
                             imageVector = if (isStale) Icons.Rounded.WarningAmber else Icons.Rounded.Schedule,
@@ -287,89 +291,105 @@ fun MountainDetailScreen(
                             tint = if (isStale) StatusWarning else TextSecondary,
                             modifier = Modifier.size(14.dp)
                         )
+                        val sourceNote = if (detail.summary.hasBmkg) "BMKG & Open-Meteo" else "Open-Meteo (BMKG tidak tersedia)"
                         Text(
-                            text = if (isStale) {
-                                "Data ${ageHours}j lalu • Mungkin kedaluwarsa (>6 jam)"
+                            text = if (detail.updatedAt.isBlank()) {
+                                "Update: Data tidak tersedia • $sourceNote"
+                            } else if (isStale) {
+                                "Update: ${WeatherFormatter.formatTimestamp(detail.updatedAt)} (${ageHours}j lalu) • $sourceNote"
                             } else {
-                                "Diperbarui ${WeatherFormatter.formatTimestamp(detail.updatedAt)}"
+                                "Update: ${WeatherFormatter.formatTimestamp(detail.updatedAt)} • $sourceNote"
                             },
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (isStale) StatusWarning else TextSecondary
+                            color = if (isStale) StatusWarning else TextSecondary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
-                    // Horizontal Per-Post Weather Strip (Basecamp -> Pos 1..3 -> Puncak)
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        itemsIndexed(detail.positions) { idx, pos ->
-                            val selected = idx == selectedPosIdx
-                            val refHour = pos.hourly.firstOrNull { it.isoTime.endsWith("T10:00") }
-                                ?: pos.hourly.firstOrNull()
-                            LiquidGlass(
-                                cornerRadius = 18.dp,
-                                elevated = selected,
-                                accentBorder = if (selected) TrailOrange else null,
-                                modifier = Modifier
-                                    .width(120.dp)
-                                    .clickable { selectedPosIdx = idx }
-                                    .testTag("pos_weather_$idx"),
-                                contentPadding = PaddingValues(10.dp)
-                            ) {
-                                Column {
-                                    Text(
-                                        text = pos.name,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = if (selected) TextPrimary else TextSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "${pos.elevationM}m",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = JetBrainsMono,
-                                            fontSize = 9.sp
-                                        ),
-                                        color = TextSecondary
-                                    )
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = WeatherFormatter.iconForWmo(refHour?.weatherCode ?: 3),
-                                            contentDescription = null,
-                                            tint = TextPrimary,
-                                            modifier = Modifier.size(16.dp)
+                    // Horizontal Per-Post Weather Strip (real openmeteo_per_pos.json)
+                    if (detail.positions.isEmpty()) {
+                        LiquidGlass(
+                            cornerRadius = 18.dp,
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(14.dp)
+                        ) {
+                            Text(
+                                text = "Data prakiraan per pos tidak tersedia.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TextSecondary
+                            )
+                        }
+                    } else {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            itemsIndexed(detail.positions) { idx, pos ->
+                                val selected = idx == selectedPosIdx
+                                val refHour = pos.hourly.firstOrNull { it.isoTime.endsWith("T10:00") }
+                                    ?: pos.hourly.firstOrNull()
+                                LiquidGlass(
+                                    cornerRadius = 18.dp,
+                                    tint = if (selected) GlassTint.LIGHT else GlassTint.DARK,
+                                    elevated = selected,
+                                    modifier = Modifier
+                                        .width(124.dp)
+                                        .clickable { selectedPosIdx = idx }
+                                        .testTag("pos_weather_$idx"),
+                                    contentPadding = PaddingValues(10.dp)
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = pos.name,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = if (selected) Color.White else TextSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = "${(refHour?.tempC ?: 14.0).roundToInt()}°C",
-                                            style = MaterialTheme.typography.titleMedium.copy(
+                                            text = if (pos.elevationM > 0) "${pos.elevationM}m" else "—",
+                                            style = MaterialTheme.typography.labelSmall.copy(
                                                 fontFamily = JetBrainsMono,
-                                                fontWeight = FontWeight.Bold
+                                                fontSize = 9.sp
                                             ),
-                                            color = TextPrimary
+                                            color = TextSecondary
+                                        )
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = WeatherFormatter.iconForWmo(refHour?.weatherCode),
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Text(
+                                                text = refHour?.tempC?.let { "${it.roundToInt()}°C" } ?: "—",
+                                                style = MaterialTheme.typography.titleMedium.copy(
+                                                    fontFamily = JetBrainsMono,
+                                                    fontWeight = FontWeight.Bold
+                                                ),
+                                                color = Color.White
+                                            )
+                                        }
+                                        Text(
+                                            text = refHour?.windKmh?.let { "Angin ${it.roundToInt()} km/j" } ?: "Angin —",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = TextSecondary,
+                                            maxLines = 1
                                         )
                                     }
-                                    Text(
-                                        text = "Angin ${(refHour?.windKmh ?: 8.0).roundToInt()} km/j",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = TextSecondary,
-                                        maxLines = 1
-                                    )
                                 }
                             }
                         }
                     }
 
-                    // Quick Action Pills: Bandingkan Jalur, Booking Resmi, (gated) Rental Terdekat
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    // Action Pills: Bandingkan Jalur, Booking Resmi, (gated) Rental Terdekat
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         item {
                             LiquidGlass(
                                 cornerRadius = 50.dp,
+                                tint = GlassTint.SUBTLE,
                                 modifier = Modifier
                                     .clickable { showCompareSheet = true }
                                     .testTag("detail_compare_routes"),
@@ -379,14 +399,14 @@ fun MountainDetailScreen(
                                     Icon(
                                         imageVector = Icons.Rounded.CompareArrows,
                                         contentDescription = null,
-                                        tint = TextPrimary,
+                                        tint = Color.White,
                                         modifier = Modifier.size(15.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "Bandingkan Jalur",
+                                        text = "Pilih Jalur",
                                         style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
-                                        color = TextPrimary
+                                        color = Color.White
                                     )
                                 }
                             }
@@ -395,6 +415,7 @@ fun MountainDetailScreen(
                         item {
                             LiquidGlass(
                                 cornerRadius = 50.dp,
+                                tint = GlassTint.SUBTLE,
                                 modifier = Modifier
                                     .clickable {
                                         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(activeRoute.officialBookingUrl))
@@ -407,14 +428,14 @@ fun MountainDetailScreen(
                                     Icon(
                                         imageVector = Icons.Rounded.ConfirmationNumber,
                                         contentDescription = null,
-                                        tint = TextPrimary,
+                                        tint = Color.White,
                                         modifier = Modifier.size(15.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = "Booking Resmi",
                                         style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
-                                        color = TextPrimary
+                                        color = Color.White
                                     )
                                 }
                             }
@@ -424,6 +445,7 @@ fun MountainDetailScreen(
                             item {
                                 LiquidGlass(
                                     cornerRadius = 50.dp,
+                                    tint = GlassTint.SUBTLE,
                                     modifier = Modifier.clickable { showRentalSheet = true },
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)
                                 ) {
@@ -431,14 +453,14 @@ fun MountainDetailScreen(
                                         Icon(
                                             imageVector = Icons.Rounded.Storefront,
                                             contentDescription = null,
-                                            tint = TextPrimary,
+                                            tint = Color.White,
                                             modifier = Modifier.size(15.dp)
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
                                             text = "Rental Terdekat",
                                             style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
-                                            color = TextPrimary
+                                            color = Color.White
                                         )
                                     }
                                 }
@@ -449,26 +471,27 @@ fun MountainDetailScreen(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Full-width #F07C1A CTA "Mulai Pendakian"
-                Button(
-                    onClick = { onStartHike(meta.slug, activeRoute.id) },
-                    shape = RoundedCornerShape(22.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = TrailOrange,
-                        contentColor = TextPrimary
-                    ),
+                // Quiet frosted Liquid Glass CTA (consistent monochrome iOS Liquid Glass)
+                LiquidGlass(
+                    cornerRadius = 50.dp,
+                    tint = GlassTint.LIGHT,
+                    elevated = true,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
+                        .clickable { onStartHike(meta.slug, activeRoute.id) }
                         .testTag("detail_start_hike_cta")
                 ) {
-                    Text(
-                        text = "Mulai Pendakian",
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "Mulai Pendakian",
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp
+                            ),
+                            color = Color.White
                         )
-                    )
+                    }
                 }
             }
         }
@@ -522,7 +545,7 @@ private fun CompareRoutesSheetContent(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
-            text = "Bandingkan Jalur • $mountainName",
+            text = "Jalur Resmi • $mountainName",
             style = MaterialTheme.typography.titleLarge,
             color = TextPrimary
         )
@@ -530,8 +553,8 @@ private fun CompareRoutesSheetContent(
             val selected = route.id == selectedTrailId
             LiquidGlass(
                 cornerRadius = 20.dp,
+                tint = if (selected) GlassTint.LIGHT else GlassTint.DARK,
                 elevated = selected,
-                accentBorder = if (selected) TrailOrange else null,
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { onSelectRoute(route) },
@@ -550,175 +573,13 @@ private fun CompareRoutesSheetContent(
                         )
                         Spacer(modifier = Modifier.height(3.dp))
                         Text(
-                            text = "${route.distanceKm} km • ${route.durationHours} jam • +${route.elevationGainM}m • ${route.difficulty}",
+                            text = route.officialBookingName,
                             style = MaterialTheme.typography.labelMedium,
                             color = TextSecondary
                         )
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     TrailStatusBadge(status = route.status)
-                }
-            }
-        }
-    }
-}
-
-/**
- * Interactive 3D-tilted Topographic Trail Map with glowing #F07C1A active trail line,
- * checkpoint dots (Basecamp, Pos 1-3, Puncak), and hiker avatar pins.
- */
-@Composable
-fun Interactive3DTopoCanvas(
-    geoData: TrailGeoData?,
-    positions: List<PosForecast>,
-    selectedPosIdx: Int,
-    modifier: Modifier = Modifier
-) {
-    var scale by remember { mutableFloatStateOf(1.1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
-
-    Box(
-        modifier = modifier
-            .background(PureBlack)
-            .pointerInput(geoData?.mountainSlug) {
-                detectTransformGestures { _, pan, zoom, _ ->
-                    scale = (scale * zoom).coerceIn(0.8f, 5.5f)
-                    offset += pan
-                }
-            }
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            val anchor = Offset(w / 2f, h * 0.52f)
-
-            // 3D perspective topographic contour ellipses
-            for (ring in 1..7) {
-                val rx = ring * 44.dp.toPx()
-                val ry = rx * 0.56f // 3D tilt foreshortening
-                drawOval(
-                    color = Color.White.copy(alpha = 0.055f),
-                    topLeft = Offset(anchor.x - rx, anchor.y - ry),
-                    size = androidx.compose.ui.geometry.Size(rx * 2f, ry * 2f),
-                    style = Stroke(width = 1.dp.toPx())
-                )
-            }
-
-            withTransform({
-                translate(left = offset.x, top = offset.y)
-                scale(scaleX = scale, scaleY = scale, pivot = anchor)
-            }) {
-                if (geoData != null && geoData.lines.isNotEmpty()) {
-                    val lonSpan = (geoData.maxLon - geoData.minLon).coerceAtLeast(0.005)
-                    val latSpan = (geoData.maxLat - geoData.minLat).coerceAtLeast(0.005)
-                    val drawW = w * 0.78f
-                    val drawH = h * 0.56f // 3D oblique compression
-                    val mapScale = minOf(drawW / lonSpan.toFloat(), drawH / latSpan.toFloat())
-                    val cx = (geoData.minLon + geoData.maxLon) / 2.0
-                    val cy = (geoData.minLat + geoData.maxLat) / 2.0
-
-                    fun project3D(lon: Double, lat: Double): Offset {
-                        val px = anchor.x + ((lon - cx) * mapScale).toFloat()
-                        val py = anchor.y - ((lat - cy) * mapScale * 0.72f).toFloat()
-                        return Offset(px, py)
-                    }
-
-                    // Secondary network trails in subtle hairline white
-                    geoData.lines.drop(1).forEach { line ->
-                        val p = Path()
-                        line.points.forEachIndexed { idx, pt ->
-                            val o = project3D(pt.lon, pt.lat)
-                            if (idx == 0) p.moveTo(o.x, o.y) else p.lineTo(o.x, o.y)
-                        }
-                        drawPath(
-                            path = p,
-                            color = Color.White.copy(alpha = 0.22f),
-                            style = Stroke(
-                                width = (1.3.dp.toPx() / scale).coerceAtLeast(0.8f),
-                                cap = StrokeCap.Round,
-                                join = StrokeJoin.Round
-                            )
-                        )
-                    }
-
-                    // Glowing #F07C1A active route line
-                    val primaryLines = geoData.lines.take(3)
-                    primaryLines.forEach { line ->
-                        val p = Path()
-                        line.points.forEachIndexed { idx, pt ->
-                            val o = project3D(pt.lon, pt.lat)
-                            if (idx == 0) p.moveTo(o.x, o.y) else p.lineTo(o.x, o.y)
-                        }
-                        drawPath(
-                            path = p,
-                            color = TrailOrange.copy(alpha = 0.28f),
-                            style = Stroke(
-                                width = (7.dp.toPx() / scale).coerceAtLeast(2.2f),
-                                cap = StrokeCap.Round,
-                                join = StrokeJoin.Round
-                            )
-                        )
-                        drawPath(
-                            path = p,
-                            color = TrailOrange,
-                            style = Stroke(
-                                width = (2.6.dp.toPx() / scale).coerceAtLeast(1.1f),
-                                cap = StrokeCap.Round,
-                                join = StrokeJoin.Round
-                            )
-                        )
-                    }
-                }
-
-                // Checkpoint dots (Basecamp, Pos 1-3, Puncak) & Hiker Avatar Pins
-                if (positions.isNotEmpty()) {
-                    val posPoints = positions.mapIndexed { idx, _ ->
-                        val t = if (positions.size == 1) 0.5f else idx.toFloat() / (positions.size - 1)
-                        Offset(
-                            x = w * (0.20f + 0.60f * t),
-                            y = h * (0.76f - 0.50f * t)
-                        )
-                    }
-
-                    if (geoData == null || geoData.lines.isEmpty()) {
-                        val fallbackPath = Path()
-                        posPoints.forEachIndexed { i, pt ->
-                            if (i == 0) fallbackPath.moveTo(pt.x, pt.y) else fallbackPath.lineTo(pt.x, pt.y)
-                        }
-                        drawPath(
-                            path = fallbackPath,
-                            color = TrailOrange.copy(alpha = 0.25f),
-                            style = Stroke(width = 8.dp.toPx(), cap = StrokeCap.Round)
-                        )
-                        drawPath(
-                            path = fallbackPath,
-                            color = TrailOrange,
-                            style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
-                        )
-                    }
-
-                    posPoints.forEachIndexed { idx, pt ->
-                        val isSelected = idx == selectedPosIdx
-                        val r = (if (isSelected) 7.dp.toPx() else 4.5.dp.toPx()) / scale
-                        drawCircle(
-                            color = if (isSelected) TrailOrange.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.22f),
-                            radius = r * 2f,
-                            center = pt
-                        )
-                        drawCircle(
-                            color = if (isSelected) TrailOrange else Color.White,
-                            radius = r,
-                            center = pt
-                        )
-                    }
-
-                    // Hiker avatar pins on trail
-                    if (posPoints.size >= 2) {
-                        val hikerPin = posPoints[posPoints.size / 2]
-                        val pinR = 9.dp.toPx() / scale
-                        drawCircle(color = Color.White, radius = pinR, center = hikerPin)
-                        drawCircle(color = TrailOrange, radius = pinR * 0.62f, center = hikerPin)
-                    }
                 }
             }
         }

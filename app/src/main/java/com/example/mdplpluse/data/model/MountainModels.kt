@@ -49,15 +49,15 @@ data class MountainMeta(
 
 data class MountainSummary(
     val meta: MountainMeta,
-    val currentTempC: Double,
-    val apparentTempC: Double,
-    val windKmh: Double,
-    val gustKmh: Double,
-    val rainProbPct: Int,
-    val humidityPct: Int,
-    val weatherCode: Int,
-    val visibilityM: Double,
-    val cloudCoverPct: Int,
+    val currentTempC: Double?,
+    val apparentTempC: Double?,
+    val windKmh: Double?,
+    val gustKmh: Double?,
+    val rainProbPct: Int?,
+    val humidityPct: Int?,
+    val weatherCode: Int?,
+    val visibilityM: Double?,
+    val cloudCoverPct: Int?,
     val usAqi: Int?,
     val pm25: Double?,
     val activeWarningsCount: Int,
@@ -65,26 +65,26 @@ data class MountainSummary(
     val hasBmkg: Boolean,
     val posCount: Int,
     val updatedAt: String,
-    val safetyLevel: SafetyLevel
+    val safetyLevel: SafetyLevel?
 )
 
 data class HourlyPoint(
     val isoTime: String,
-    val tempC: Double,
-    val apparentTempC: Double,
-    val humidityPct: Int,
-    val dewPointC: Double,
-    val precipitationMm: Double,
-    val rainProbPct: Int,
-    val weatherCode: Int,
-    val cloudCoverPct: Int,
-    val cloudLowPct: Int,
-    val cloudMidPct: Int,
-    val cloudHighPct: Int,
-    val visibilityM: Double,
-    val windKmh: Double,
-    val gustKmh: Double,
-    val windDirDeg: Int,
+    val tempC: Double?,
+    val apparentTempC: Double?,
+    val humidityPct: Int?,
+    val dewPointC: Double?,
+    val precipitationMm: Double?,
+    val rainProbPct: Int?,
+    val weatherCode: Int?,
+    val cloudCoverPct: Int?,
+    val cloudLowPct: Int?,
+    val cloudMidPct: Int?,
+    val cloudHighPct: Int?,
+    val visibilityM: Double?,
+    val windKmh: Double?,
+    val gustKmh: Double?,
+    val windDirDeg: Int?,
     val wind800Kmh: Double?,
     val wind700Kmh: Double?,
     val temp700C: Double?
@@ -101,13 +101,13 @@ data class PosForecast(
 
 data class BmkgEntry(
     val localDateTime: String,
-    val tempC: Int,
-    val cloudCoverPct: Int,
-    val weatherCode: Int,
+    val tempC: Int?,
+    val cloudCoverPct: Int?,
+    val weatherCode: Int?,
     val weatherDesc: String,
     val windDir: String,
-    val windSpeedKmh: Double,
-    val humidityPct: Int
+    val windSpeedKmh: Double?,
+    val humidityPct: Int?
 )
 
 data class AirQualityPoint(
@@ -137,7 +137,8 @@ data class TrailPointCoord(
 data class TrailLine(
     val name: String,
     val highwayType: String,
-    val points: List<TrailPointCoord>
+    val points: List<TrailPointCoord>,
+    val lengthKm: Double = 0.0
 )
 
 data class TrailWaypoint(
@@ -155,7 +156,8 @@ data class TrailGeoData(
     val minLat: Double,
     val maxLat: Double,
     val minLon: Double,
-    val maxLon: Double
+    val maxLon: Double,
+    val rawGeoJson: String? = null
 )
 
 data class MountainDetail(

@@ -22,13 +22,20 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.InputStreamReader
 import java.nio.charset.StandardCharsets
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.asin
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 class MountainRepository(private val context: Context) {
 
     private var cachedSummaries: List<MountainSummary>? = null
     private var cachedWarnings: List<EarlyWarning>? = null
     private var cachedPeaks: List<NusantaraPeak>? = null
+    private var cachedResolvedMetas: Map<String, MountainMeta>? = null
     private val detailCache = ConcurrentHashMap<String, MountainDetail>()
     private val trailCache = ConcurrentHashMap<String, TrailGeoData>()
 
@@ -50,11 +57,59 @@ class MountainRepository(private val context: Context) {
         }
     }
 
+    /**
+     * Resolves the 30 featured mountains' real coordinates, elevation (MDPL), and volcano flag
+     * directly from app/src/main/assets/hasil/semua_gunung_indo.json, keeping only UI province/region
+     * grouping metadata from MountainCatalog.
+     */
+    private suspend fun getResolvedMetas(): Map<String, MountainMeta> {
+        cachedResolvedMetas?.let { return it }
+        val peaks = loadNusantaraPeaks()
+        val resolved = LinkedHashMap<String, MountainMeta>(MountainCatalog.all.size)
+
+        for (base in MountainCatalog.all) {
+            val targetName = base.name.lowercase(Locale.US)
+            val candidates = peaks.filter { peak ->
+                val pn = peak.name.lowercase(Locale.US)
+                pn == "gunung $targetName" ||
+                    pn == "bukit $targetName" ||
+                    pn == targetName ||
+                    pn.contains(targetName)
+            }
+            val matched = candidates
+                .filter { haversineKm(it.lat, it.lon, base.lat, base.lon) < 40.0 }
+                .minByOrNull { peak ->
+                    val exactPenalty = if (peak.name.lowercase(Locale.US) == "gunung $targetName") 0 else 1
+                    exactPenalty * 10000 - peak.mdpl
+                }
+
+            resolved[base.slug] = if (matched != null) {
+                base.copy(
+                    lat = matched.lat,
+                    lon = matched.lon,
+                    mdpl = if (matched.mdpl > 0) matched.mdpl else base.mdpl,
+                    isActiveVolcano = matched.isVolcano || base.isActiveVolcano
+                )
+            } else {
+                base
+            }
+        }
+        cachedResolvedMetas = resolved
+        return resolved
+    }
+
     suspend fun loadAllSummaries(): List<MountainSummary> = withContext(Dispatchers.IO) {
         cachedSummaries?.let { return@withContext it }
 
+        val resolvedMetas = getResolvedMetas()
         val warningsCollector = mutableListOf<EarlyWarning>()
-        val result = MountainCatalog.all.map { meta ->
+        val result = MountainCatalog.all.mapNotNull { base ->
+            val meta = resolvedMetas[base.slug] ?: base
+            if (!assetExists("hasil/${meta.slug}/openmeteo_per_pos.json") &&
+                !assetExists("hasil/${meta.slug}/jalur.geojson")
+            ) {
+                return@mapNotNull null
+            }
             val detail = parseDetailInternal(meta)
             detailCache[meta.slug] = detail
             warningsCollector.addAll(detail.warnings)
@@ -73,7 +128,7 @@ class MountainRepository(private val context: Context) {
 
     suspend fun loadMountainDetail(slug: String): MountainDetail? = withContext(Dispatchers.IO) {
         detailCache[slug]?.let { return@withContext it }
-        val meta = MountainCatalog.findBySlug(slug) ?: return@withContext null
+        val meta = getResolvedMetas()[slug] ?: MountainCatalog.findBySlug(slug) ?: return@withContext null
         val detail = parseDetailInternal(meta)
         detailCache[slug] = detail
         detail
@@ -82,7 +137,7 @@ class MountainRepository(private val context: Context) {
     private fun parseDetailInternal(meta: MountainMeta): MountainDetail {
         val basePath = "hasil/${meta.slug}"
 
-        // 1. Open-Meteo per pos
+        // 1. Open-Meteo per pos (real JSON)
         val omRaw = readAssetTextOrNull("$basePath/openmeteo_per_pos.json")
         var updatedAt = ""
         val positions = mutableListOf<PosForecast>()
@@ -95,10 +150,11 @@ class MountainRepository(private val context: Context) {
                 while (keys.hasNext()) {
                     val posName = keys.next()
                     val posObj = dataObj.optJSONObject(posName) ?: continue
-                    val elev = posObj.optDouble("elevation", meta.mdpl.toDouble()).toInt()
-                    val lat = posObj.optDouble("latitude", meta.lat)
-                    val lon = posObj.optDouble("longitude", meta.lon)
-                    val tz = posObj.optString("timezone_abbreviation", "WIB")
+                    val elev = posObj.optDouble("elevation", Double.NaN).takeIf { !it.isNaN() }?.toInt() ?: 0
+                    val lat = posObj.optDouble("latitude", Double.NaN)
+                    val lon = posObj.optDouble("longitude", Double.NaN)
+                    if (lat.isNaN() || lon.isNaN()) continue
+                    val tz = posObj.optString("timezone_abbreviation", "GMT+7")
                     val hourlyObj = posObj.optJSONObject("hourly")
                     val hourlyList = if (hourlyObj != null) parseHourlyList(hourlyObj) else emptyList()
                     positions += PosForecast(
@@ -115,10 +171,16 @@ class MountainRepository(private val context: Context) {
 
         // 2. BMKG (optional — 25 of 30 mountains)
         val hasBmkg = assetExists("$basePath/bmkg.json")
-        val bmkgEntries = if (hasBmkg) {
-            val bmkgRaw = readAssetTextOrNull("$basePath/bmkg.json")
-            if (bmkgRaw != null) parseBmkgEntries(JSONObject(bmkgRaw)) else emptyList()
-        } else emptyList()
+        val bmkgRaw = if (hasBmkg) readAssetTextOrNull("$basePath/bmkg.json") else null
+        val bmkgEntries = if (bmkgRaw != null) {
+            val bmkgRoot = JSONObject(bmkgRaw)
+            if (updatedAt.isBlank()) {
+                updatedAt = bmkgRoot.optString("diambil", "")
+            }
+            parseBmkgEntries(bmkgRoot)
+        } else {
+            emptyList()
+        }
 
         // 3. Air Quality
         val aqRaw = readAssetTextOrNull("$basePath/air_quality.json")
@@ -128,24 +190,25 @@ class MountainRepository(private val context: Context) {
         val warnRaw = readAssetTextOrNull("$basePath/peringatan_dini.json")
         val warnings = if (warnRaw != null) parseWarnings(JSONObject(warnRaw), meta) else emptyList()
 
-        // Build current summary from summit pos (last pos, highest elevation) at midday/current slot (~index 10)
+        // Build current summary from summit pos (highest elevation) — NO invented fake fallbacks!
         val summitPos = positions.maxByOrNull { it.elevationM } ?: positions.lastOrNull()
         val refIndex = summitPos?.let { p ->
             p.hourly.indexOfFirst { it.isoTime.endsWith("T10:00") }.takeIf { it >= 0 }
-                ?: (p.hourly.size / 12).coerceIn(0, (p.hourly.size - 1).coerceAtLeast(0))
+                ?: p.hourly.indices.firstOrNull()
         } ?: 0
         val currentHour = summitPos?.hourly?.getOrNull(refIndex)
+        val currentBmkg = bmkgEntries.firstOrNull()
         val currentAq = aqPoints.getOrNull(refIndex) ?: aqPoints.firstOrNull()
 
-        val tempC = currentHour?.tempC ?: 15.0
+        val tempC = currentHour?.tempC ?: currentBmkg?.tempC?.toDouble()
         val apparentC = currentHour?.apparentTempC ?: tempC
-        val windKmh = currentHour?.windKmh ?: 8.0
-        val gustKmh = currentHour?.gustKmh ?: windKmh
-        val rainProb = currentHour?.rainProbPct ?: 0
-        val humidity = currentHour?.humidityPct ?: 80
-        val wmoCode = currentHour?.weatherCode ?: 3
-        val visibility = currentHour?.visibilityM ?: 10000.0
-        val cloudCover = currentHour?.cloudCoverPct ?: 50
+        val windKmh = currentHour?.windKmh ?: currentBmkg?.windSpeedKmh
+        val gustKmh = currentHour?.gustKmh
+        val rainProb = currentHour?.rainProbPct
+        val humidity = currentHour?.humidityPct ?: currentBmkg?.humidityPct
+        val wmoCode = currentHour?.weatherCode ?: currentBmkg?.weatherCode
+        val visibility = currentHour?.visibilityM
+        val cloudCover = currentHour?.cloudCoverPct ?: currentBmkg?.cloudCoverPct
 
         val safety = WeatherFormatter.computeSafety(
             weatherCode = wmoCode,
@@ -171,7 +234,7 @@ class MountainRepository(private val context: Context) {
             pm25 = currentAq?.pm25,
             activeWarningsCount = warnings.size,
             primaryWarningTitle = warnings.firstOrNull()?.title,
-            hasBmkg = hasBmkg,
+            hasBmkg = hasBmkg && bmkgEntries.isNotEmpty(),
             posCount = positions.size,
             updatedAt = updatedAt,
             safetyLevel = safety
@@ -213,21 +276,21 @@ class MountainRepository(private val context: Context) {
         for (i in 0 until limit) {
             out += HourlyPoint(
                 isoTime = times.optString(i, ""),
-                tempC = temp.safeDouble(i, 14.0),
-                apparentTempC = appTemp.safeDouble(i, temp.safeDouble(i, 14.0)),
-                humidityPct = hum.safeInt(i, 80),
-                dewPointC = dew.safeDouble(i, 10.0),
-                precipitationMm = precip.safeDouble(i, 0.0),
-                rainProbPct = rainP.safeInt(i, 0),
-                weatherCode = wmo.safeInt(i, 3),
-                cloudCoverPct = cloud.safeInt(i, 50),
-                cloudLowPct = cloudL.safeInt(i, 30),
-                cloudMidPct = cloudM.safeInt(i, 20),
-                cloudHighPct = cloudH.safeInt(i, 10),
-                visibilityM = vis.safeDouble(i, 10000.0),
-                windKmh = ws.safeDouble(i, 8.0),
-                gustKmh = gust.safeDouble(i, 12.0),
-                windDirDeg = wdir.safeInt(i, 0),
+                tempC = temp.safeNullableDouble(i),
+                apparentTempC = appTemp.safeNullableDouble(i),
+                humidityPct = hum.safeNullableInt(i),
+                dewPointC = dew.safeNullableDouble(i),
+                precipitationMm = precip.safeNullableDouble(i),
+                rainProbPct = rainP.safeNullableInt(i),
+                weatherCode = wmo.safeNullableInt(i),
+                cloudCoverPct = cloud.safeNullableInt(i),
+                cloudLowPct = cloudL.safeNullableInt(i),
+                cloudMidPct = cloudM.safeNullableInt(i),
+                cloudHighPct = cloudH.safeNullableInt(i),
+                visibilityM = vis.safeNullableDouble(i),
+                windKmh = ws.safeNullableDouble(i),
+                gustKmh = gust.safeNullableDouble(i),
+                windDirDeg = wdir.safeNullableInt(i),
                 wind800Kmh = w800.safeNullableDouble(i),
                 wind700Kmh = w700.safeNullableDouble(i),
                 temp700C = t700.safeNullableDouble(i)
@@ -243,13 +306,13 @@ class MountainRepository(private val context: Context) {
             val o = arr.optJSONObject(i) ?: continue
             out += BmkgEntry(
                 localDateTime = o.optString("local_datetime", ""),
-                tempC = o.optInt("t", 20),
-                cloudCoverPct = o.optInt("tcc", 0),
-                weatherCode = o.optInt("weather", 3),
-                weatherDesc = o.optString("weather_desc", "Berawan"),
-                windDir = o.optString("wd", "-"),
-                windSpeedKmh = o.optDouble("ws", 0.0),
-                humidityPct = o.optInt("hu", 80)
+                tempC = if (o.isNull("t")) null else o.optInt("t"),
+                cloudCoverPct = if (o.isNull("tcc")) null else o.optInt("tcc"),
+                weatherCode = if (o.isNull("weather")) null else o.optInt("weather"),
+                weatherDesc = o.optString("weather_desc", "Data tidak tersedia"),
+                windDir = o.optString("wd", "—"),
+                windSpeedKmh = if (o.isNull("ws")) null else o.optDouble("ws").takeIf { !it.isNaN() },
+                humidityPct = if (o.isNull("hu")) null else o.optInt("hu")
             )
         }
         return out
@@ -351,9 +414,10 @@ class MountainRepository(private val context: Context) {
                 }
                 "LineString" -> {
                     val pts = ArrayList<TrailPointCoord>(coords.length())
-                    val step = if (coords.length() > 140) coords.length() / 120 else 1
-                    var j = 0
-                    while (j < coords.length()) {
+                    var totalKm = 0.0
+                    var prevLat = Double.NaN
+                    var prevLon = Double.NaN
+                    for (j in 0 until coords.length()) {
                         val pair = coords.optJSONArray(j)
                         if (pair != null && pair.length() >= 2) {
                             val lon = pair.optDouble(0, Double.NaN)
@@ -364,24 +428,20 @@ class MountainRepository(private val context: Context) {
                                 maxLat = maxOf(maxLat, lat)
                                 minLon = minOf(minLon, lon)
                                 maxLon = maxOf(maxLon, lon)
+                                if (!prevLat.isNaN()) {
+                                    totalKm += haversineKm(prevLat, prevLon, lat, lon)
+                                }
+                                prevLat = lat
+                                prevLon = lon
                             }
-                        }
-                        j += step
-                    }
-                    // ensure last vertex included
-                    if (coords.length() > 1 && step > 1) {
-                        val last = coords.optJSONArray(coords.length() - 1)
-                        if (last != null && last.length() >= 2) {
-                            val lon = last.optDouble(0, Double.NaN)
-                            val lat = last.optDouble(1, Double.NaN)
-                            if (!lon.isNaN() && !lat.isNaN()) pts += TrailPointCoord(lon, lat)
                         }
                     }
                     if (pts.size >= 2) {
                         lines += TrailLine(
                             name = props.optString("name", "Jalur Pendakian"),
                             highwayType = props.optString("highway", "path"),
-                            points = pts
+                            points = pts,
+                            lengthKm = totalKm
                         )
                     }
                 }
@@ -397,7 +457,8 @@ class MountainRepository(private val context: Context) {
             minLat = minLat,
             maxLat = maxLat,
             minLon = minLon,
-            maxLon = maxLon
+            maxLon = maxLon,
+            rawGeoJson = raw
         )
         trailCache[slug] = data
         data
@@ -452,25 +513,27 @@ class MountainRepository(private val context: Context) {
         out
     }
 
-    private fun JSONArray?.safeDouble(idx: Int, fallback: Double): Double {
-        if (this == null || idx >= length() || isNull(idx)) return fallback
-        val v = optDouble(idx, fallback)
-        return if (v.isNaN()) fallback else v
-    }
-
     private fun JSONArray?.safeNullableDouble(idx: Int): Double? {
         if (this == null || idx >= length() || isNull(idx)) return null
         val v = optDouble(idx, Double.NaN)
         return if (v.isNaN()) null else v
     }
 
-    private fun JSONArray?.safeInt(idx: Int, fallback: Int): Int {
-        if (this == null || idx >= length() || isNull(idx)) return fallback
-        return optInt(idx, fallback)
-    }
-
     private fun JSONArray?.safeNullableInt(idx: Int): Int? {
         if (this == null || idx >= length() || isNull(idx)) return null
         return optInt(idx)
+    }
+
+    companion object {
+        fun haversineKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+            val r = 6371.0
+            val dLat = Math.toRadians(lat2 - lat1)
+            val dLon = Math.toRadians(lon2 - lon1)
+            val a = sin(dLat / 2).pow(2.0) +
+                cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) *
+                sin(dLon / 2).pow(2.0)
+            val c = 2 * asin(sqrt(a.coerceIn(0.0, 1.0)))
+            return r * c
+        }
     }
 }

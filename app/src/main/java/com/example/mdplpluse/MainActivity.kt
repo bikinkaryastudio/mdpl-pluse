@@ -38,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -46,8 +47,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.mdplpluse.ui.MdplViewModel
 import com.example.mdplpluse.ui.components.AppTab
 import com.example.mdplpluse.ui.components.FloatingGlassNavBar
+import com.example.mdplpluse.ui.components.LocalGlassBackdrop
 import com.example.mdplpluse.ui.components.LocalLowPowerGlassMode
 import com.example.mdplpluse.ui.components.PureBlackBackdrop
+import com.example.mdplpluse.ui.components.liquidGlassBackdropSource
+import com.example.mdplpluse.ui.components.rememberLiquidGlassBackdropState
 import com.example.mdplpluse.ui.screens.HomeScreen
 import com.example.mdplpluse.ui.screens.HunterScreen
 import com.example.mdplpluse.ui.screens.LiveCctvScreen
@@ -58,7 +62,6 @@ import com.example.mdplpluse.ui.theme.MdplPluseTheme
 import com.example.mdplpluse.ui.theme.StatusClosed
 import com.example.mdplpluse.ui.theme.TextPrimary
 import com.example.mdplpluse.ui.theme.TextSecondary
-import com.example.mdplpluse.ui.theme.TrailOrange
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -79,6 +82,7 @@ class MainActivity : ComponentActivity() {
 fun MdplAppRoot(vm: MdplViewModel = viewModel()) {
     val state by vm.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val backdropState = rememberLiquidGlassBackdropState()
     var currentTab by remember { mutableStateOf(AppTab.JELAJAH) }
     var detailSlug by remember { mutableStateOf<String?>(null) }
     var showLiveCctv by remember { mutableStateOf(false) }
@@ -124,7 +128,10 @@ fun MdplAppRoot(vm: MdplViewModel = viewModel()) {
         vm.startLiveTracking(slug, trailId)
     }
 
-    CompositionLocalProvider(LocalLowPowerGlassMode provides state.effectiveLowPowerMode) {
+    CompositionLocalProvider(
+        LocalLowPowerGlassMode provides state.effectiveLowPowerMode,
+        LocalGlassBackdrop provides backdropState
+    ) {
         Box(modifier = Modifier.fillMaxSize()) {
             PureBlackBackdrop()
 
@@ -134,7 +141,7 @@ fun MdplAppRoot(vm: MdplViewModel = viewModel()) {
                         modifier = Modifier.align(Alignment.Center),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        CircularProgressIndicator(color = TrailOrange)
+                        CircularProgressIndicator(color = Color.White)
                         Spacer(modifier = Modifier.height(14.dp))
                         Text(
                             text = "Memuat 30 gunung Indonesia...",
@@ -168,7 +175,7 @@ fun MdplAppRoot(vm: MdplViewModel = viewModel()) {
                         Button(
                             onClick = { vm.retry() },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = TrailOrange,
+                                containerColor = Color.White.copy(alpha = 0.16f),
                                 contentColor = TextPrimary
                             )
                         ) {
@@ -203,75 +210,91 @@ fun MdplAppRoot(vm: MdplViewModel = viewModel()) {
                 }
 
                 else -> {
-                    AnimatedContent(
-                        targetState = currentTab,
-                        transitionSpec = { fadeIn() togetherWith fadeOut() },
-                        label = "tabSwitch"
-                    ) { tab ->
-                        when (tab) {
-                            AppTab.JELAJAH -> HomeScreen(
-                                summaries = state.summaries,
-                                selectedRegion = state.selectedRegion,
-                                searchQuery = state.searchQuery,
-                                exploreSubTab = state.exploreSubTab,
-                                nusantaraLoading = state.nusantaraLoading,
-                                nusantaraPeaks = state.nusantaraPeaks,
-                                nusantaraVolcanoOnly = state.nusantaraVolcanoOnly,
-                                onRegionChange = vm::setRegionFilter,
-                                onSearchChange = vm::setSearchQuery,
-                                onSubTabChange = vm::setExploreSubTab,
-                                onToggleVolcanoOnly = vm::toggleNusantaraVolcanoOnly,
-                                onOpenMountain = openDetail,
-                                onOpenLiveCctv = openLiveCctv,
-                                onOpenProfile = { currentTab = AppTab.PROFIL }
-                            )
+                    // Screen content sibling recorded into backdropState so FloatingGlassNavBar
+                    // renders real-time RenderEffect blur over actual scrolled pixels on Android 12+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .liquidGlassBackdropSource(backdropState)
+                    ) {
+                        AnimatedContent(
+                            targetState = currentTab,
+                            transitionSpec = { fadeIn() togetherWith fadeOut() },
+                            label = "tabSwitch"
+                        ) { tab ->
+                            when (tab) {
+                                AppTab.JELAJAH -> HomeScreen(
+                                    summaries = state.summaries,
+                                    selectedRegion = state.selectedRegion,
+                                    searchQuery = state.searchQuery,
+                                    exploreSubTab = state.exploreSubTab,
+                                    nusantaraLoading = state.nusantaraLoading,
+                                    nusantaraPeaks = state.nusantaraPeaks,
+                                    nusantaraVolcanoOnly = state.nusantaraVolcanoOnly,
+                                    onRegionChange = vm::setRegionFilter,
+                                    onSearchChange = vm::setSearchQuery,
+                                    onSubTabChange = vm::setExploreSubTab,
+                                    onToggleVolcanoOnly = vm::toggleNusantaraVolcanoOnly,
+                                    onOpenMountain = openDetail,
+                                    onOpenLiveCctv = openLiveCctv,
+                                    onOpenProfile = { currentTab = AppTab.PROFIL }
+                                )
 
-                            AppTab.PETA_3D -> MapScreen(
-                                summaries = state.summaries,
-                                selectedSlug = state.selectedMapSlug,
-                                trackingTrailId = state.trackingTrailId,
-                                geoData = state.mapGeoData,
-                                isTrackingActive = state.isTrackingActive,
-                                trackingElapsedSec = state.trackingElapsedSec,
-                                liveLocation = state.liveLocation,
-                                batteryLevelPct = state.batteryLevelPct,
-                                lowPowerMode = state.effectiveLowPowerMode,
-                                syncQueue = state.syncQueue,
-                                myPapasanCode = state.myPapasanCode,
-                                stempelTodayCount = state.stempelTodayCount,
-                                feedbackMessage = state.trackFeedbackMessage,
-                                onSelectMountain = { slug -> vm.selectMapMountain(slug) },
-                                onSetTrackingActive = vm::setTrackingActive,
-                                onToggleLowPowerMode = vm::toggleLowBatteryMode,
-                                onTrackFeedback = vm::setTrackFeedback,
-                                onEnqueueReport = vm::enqueueTrailReport,
-                                onConfirmReport = vm::confirmTrailReport,
-                                onSyncNow = vm::syncPendingQueueNow,
-                                onExchangeStempel = vm::exchangeStempelPapasan
-                            )
+                                AppTab.PETA_3D -> MapScreen(
+                                    summaries = state.summaries,
+                                    selectedSlug = state.selectedMapSlug,
+                                    trackingTrailId = state.trackingTrailId,
+                                    geoData = state.mapGeoData,
+                                    positions = state.mapPositions,
+                                    tileLayer = state.mapTileLayer,
+                                    isTrackingActive = state.isTrackingActive,
+                                    trackingElapsedSec = state.trackingElapsedSec,
+                                    trackedDistanceKm = state.trackedDistanceKm,
+                                    liveLocation = state.liveLocation,
+                                    batteryLevelPct = state.batteryLevelPct,
+                                    lowPowerMode = state.effectiveLowPowerMode,
+                                    syncQueue = state.syncQueue,
+                                    myPapasanCode = state.myPapasanCode,
+                                    stempelTodayCount = state.stempelTodayCount,
+                                    feedbackMessage = state.trackFeedbackMessage,
+                                    onSelectMountain = { slug -> vm.selectMapMountain(slug) },
+                                    onSelectTileLayer = vm::setMapTileLayer,
+                                    onSetTrackingActive = vm::setTrackingActive,
+                                    onSaveHikeToJournal = vm::finishAndSaveHikeToJournal,
+                                    onToggleLowPowerMode = vm::toggleLowBatteryMode,
+                                    onTrackFeedback = vm::setTrackFeedback,
+                                    onEnqueueReport = vm::enqueueTrailReport,
+                                    onConfirmReport = vm::confirmTrailReport,
+                                    onSyncNow = vm::syncPendingQueueNow,
+                                    onExchangeStempel = vm::exchangeStempelPapasan
+                                )
 
-                            AppTab.HUNTER -> HunterScreen(
-                                confirmedXp = state.confirmedXp,
-                                pendingXp = state.pendingXp,
-                                verifiedTrailReportsCount = state.verifiedTrailReportsCount,
-                                dailyWeatherClaimed = state.dailyWeatherClaimed,
-                                streak7Claimed = state.streak7Claimed,
-                                claimedTierIds = state.claimedTierIds,
-                                feedbackMessage = state.hunterFeedbackMessage,
-                                onClaimDailyWeather = vm::claimDailyWeatherQuest,
-                                onClaimStreak7 = vm::claimStreak7Quest,
-                                onClaimTier = vm::claimRewardTier,
-                                onOpenLiveTrackForQuest = { currentTab = AppTab.PETA_3D }
-                            )
+                                AppTab.HUNTER -> HunterScreen(
+                                    confirmedXp = state.confirmedXp,
+                                    pendingXp = state.pendingXp,
+                                    verifiedTrailReportsCount = state.verifiedTrailReportsCount,
+                                    dailyWeatherClaimed = state.dailyWeatherClaimed,
+                                    streak7Claimed = state.streak7Claimed,
+                                    claimedTierIds = state.claimedTierIds,
+                                    feedbackMessage = state.hunterFeedbackMessage,
+                                    onClaimDailyWeather = vm::claimDailyWeatherQuest,
+                                    onClaimStreak7 = vm::claimStreak7Quest,
+                                    onClaimTier = vm::claimRewardTier,
+                                    onOpenLiveTrackForQuest = { currentTab = AppTab.PETA_3D }
+                                )
 
-                            AppTab.PROFIL -> ProfileScreen(
-                                confirmedXp = state.confirmedXp,
-                                pendingXp = state.pendingXp,
-                                journals = state.journals,
-                                coupleCard = state.coupleSummitCard,
-                                stempels = state.stempels,
-                                onOpenMountain = openDetail
-                            )
+                                AppTab.PROFIL -> ProfileScreen(
+                                    confirmedXp = state.confirmedXp,
+                                    pendingXp = state.pendingXp,
+                                    journals = state.journals,
+                                    coupleCard = state.coupleSummitCard,
+                                    stempels = state.stempels,
+                                    summaries = state.summaries,
+                                    onOpenMountain = openDetail,
+                                    onStartFirstHike = { currentTab = AppTab.PETA_3D },
+                                    onCreateCoupleCard = vm::createCoupleSummitCard
+                                )
+                            }
                         }
                     }
 

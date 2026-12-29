@@ -19,7 +19,7 @@ import com.example.mdplpluse.R
 val PureBlack = Color(0xFF000000)
 val ElevatedSurface = Color(0xFF0A0A0C)
 val PhotoPlaceholderDark = Color(0xFF0A0A0C)
-val TrailOrange = Color(0xFFF07C1A)
+val TrailOrange = Color(0xFFF07C1A) // Reserved strictly for tiny active map indicators / XP dots
 val TextPrimary = Color(0xFFFFFFFF)
 val TextSecondary = Color(0xFFA1A1AA)
 val HairlineBorder = Color(0x2EFFFFFF) // 18% white
@@ -49,10 +49,24 @@ val JetBrainsMono = FontFamily(
     Font(R.font.jetbrains_mono, FontWeight.Bold)
 )
 
+val BarlowCondensed = FontFamily(
+    Font(R.font.barlow_condensed, FontWeight.Normal),
+    Font(R.font.barlow_condensed, FontWeight.Medium),
+    Font(R.font.barlow_condensed, FontWeight.SemiBold),
+    Font(R.font.barlow_condensed, FontWeight.Bold),
+    Font(R.font.barlow_condensed, FontWeight.ExtraBold)
+)
+
+val OswaldDisplay = FontFamily(
+    Font(R.font.oswald, FontWeight.Medium),
+    Font(R.font.oswald, FontWeight.SemiBold),
+    Font(R.font.oswald, FontWeight.Bold)
+)
+
 private val MdplDarkScheme = darkColorScheme(
-    primary = TrailOrange,
-    onPrimary = TextPrimary,
-    primaryContainer = Color(0xFF2B1606),
+    primary = TextPrimary,
+    onPrimary = PureBlack,
+    primaryContainer = Color(0xFF1E1E22),
     onPrimaryContainer = TextPrimary,
     secondary = TextPrimary,
     onSecondary = PureBlack,

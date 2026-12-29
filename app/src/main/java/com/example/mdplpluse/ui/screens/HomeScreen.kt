@@ -19,20 +19,17 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.LocalFireDepartment
-import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.Terrain
 import androidx.compose.material.icons.rounded.Videocam
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -49,8 +46,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -61,26 +60,29 @@ import com.example.mdplpluse.data.WeatherFormatter
 import com.example.mdplpluse.data.model.MountainRegion
 import com.example.mdplpluse.data.model.MountainSummary
 import com.example.mdplpluse.data.model.NusantaraPeak
-import com.example.mdplpluse.data.model.TrailStatus
 import com.example.mdplpluse.ui.components.EmptyGlassState
+import com.example.mdplpluse.ui.components.GlassTint
 import com.example.mdplpluse.ui.components.LiquidGlass
 import com.example.mdplpluse.ui.components.MdplLogoMark
 import com.example.mdplpluse.ui.components.MountainListCard
 import com.example.mdplpluse.ui.components.MountainPhoto
+import com.example.mdplpluse.ui.theme.BarlowCondensed
 import com.example.mdplpluse.ui.theme.ElevatedSurface
 import com.example.mdplpluse.ui.theme.JetBrainsMono
 import com.example.mdplpluse.ui.theme.PureBlack
-import com.example.mdplpluse.ui.theme.StatusClosed
-import com.example.mdplpluse.ui.theme.StatusOpen
 import com.example.mdplpluse.ui.theme.TextPrimary
 import com.example.mdplpluse.ui.theme.TextSecondary
-import com.example.mdplpluse.ui.theme.TrailOrange
 import kotlin.math.roundToInt
 
 /**
  * Screen 1 — Jelajah (Home)
- * Minimalist iOS dark layout: pure #000000 base, full-bleed hero fading smoothly to black,
- * single-line stats, one #F07C1A CTA, one small glass Live CCTV button, and one portrait carousel.
+ * Pure iOS Liquid Glass + Netflix / Apple TV poster aesthetic:
+ * - Zero solid orange buttons anywhere on Home
+ * - Edge-to-edge full-bleed photo extending behind the status bar
+ * - Bare minimalist "M" mountain logo mark left, two frosted circular glass buttons right
+ * - Upper-sky massive condensed uppercase display title with subtle soft shadow
+ * - Single quiet translucent Liquid Glass pill "Cek Detail" (+ tiny glass CCTV icon button)
+ * - Clean 24dp rounded vertical poster carousel fading smoothly from #000000
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -107,6 +109,21 @@ fun HomeScreen(
         summaries.firstOrNull { it.meta.slug == "merbabu" } ?: summaries.firstOrNull()
     }
 
+    val heroMetaLine = remember(heroMountain) {
+        if (heroMountain == null) {
+            "Data tidak tersedia"
+        } else {
+            val mdplFormatted = String.format("%,d", heroMountain.meta.mdpl).replace(',', '.')
+            val tempText = heroMountain.currentTempC?.let { "${it.roundToInt()}°C" } ?: "—"
+            val desc = WeatherFormatter.describeWmo(heroMountain.weatherCode)
+            if (heroMountain.currentTempC != null) {
+                "$mdplFormatted MDPL  •  $tempText $desc"
+            } else {
+                "$mdplFormatted MDPL  •  ${heroMountain.posCount} pos"
+            }
+        }
+    }
+
     val carouselMountains = remember(summaries) {
         val heroSlug = heroMountain?.meta?.slug
         val sorted = summaries.sortedBy { it.meta.slug }
@@ -126,13 +143,13 @@ fun HomeScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(bottom = 112.dp)
+                .padding(bottom = 118.dp)
         ) {
-            // Full-bleed Hero Section fading smoothly into #000000
+            // TRUE Full-Bleed Cinematic Hero extending BEHIND status bar
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(470.dp)
+                    .height(548.dp)
             ) {
                 heroMountain?.let { hero ->
                     MountainPhoto(
@@ -142,39 +159,49 @@ fun HomeScreen(
                     )
                 }
 
-                // Smooth Netflix-style fade into pure #000000
+                // Soft atmospheric top scrim + deep bottom vertical fade into #000000
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
                                 colorStops = arrayOf(
-                                    0.0f to PureBlack.copy(alpha = 0.62f),
-                                    0.28f to Color.Transparent,
-                                    0.58f to PureBlack.copy(alpha = 0.55f),
-                                    0.84f to PureBlack.copy(alpha = 0.90f),
+                                    0.0f to PureBlack.copy(alpha = 0.56f),
+                                    0.24f to PureBlack.copy(alpha = 0.28f),
+                                    0.46f to Color.Transparent,
+                                    0.68f to PureBlack.copy(alpha = 0.34f),
+                                    0.86f to PureBlack.copy(alpha = 0.84f),
                                     1.0f to PureBlack
                                 )
                             )
                         )
                 )
 
-                // Minimal Top Bar: Logo Mark (left), Search & Avatar (right)
+                // Floating Top Bar: bare "M" mark left, two frosted circular glass buttons right
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .statusBarsPadding()
-                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    MdplLogoMark(showLabel = true)
+                    MdplLogoMark(
+                        showLabel = false,
+                        withBadge = false,
+                        modifier = Modifier.padding(start = 2.dp)
+                    )
 
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        LiquidGlass(cornerRadius = 50.dp) {
+                        LiquidGlass(
+                            cornerRadius = 50.dp,
+                            tint = GlassTint.DARK,
+                            elevated = true,
+                            shadowElevation = 6.dp
+                        ) {
                             IconButton(
                                 onClick = { showSearchSheet = true },
                                 modifier = Modifier.testTag("home_search_button")
@@ -182,21 +209,26 @@ fun HomeScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.Search,
                                     contentDescription = "Cari gunung & puncak",
-                                    tint = TextPrimary,
+                                    tint = Color.White,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
 
-                        LiquidGlass(cornerRadius = 50.dp) {
+                        LiquidGlass(
+                            cornerRadius = 50.dp,
+                            tint = GlassTint.DARK,
+                            elevated = true,
+                            shadowElevation = 6.dp
+                        ) {
                             IconButton(
                                 onClick = onOpenProfile,
                                 modifier = Modifier.testTag("home_avatar_button")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Person,
-                                    contentDescription = "Profil pendaki",
-                                    tint = TextPrimary,
+                                    imageVector = Icons.Rounded.Menu,
+                                    contentDescription = "Menu profil",
+                                    tint = Color.White,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -204,109 +236,134 @@ fun HomeScreen(
                     }
                 }
 
-                // Editorial Hero Content pinned at bottom of hero gradient
+                // Poster-Style Typography positioned in the UPPER sky area of the hero photo
                 heroMountain?.let { hero ->
-                    val statusLabel = if (hero.activeWarningsCount > 0) TrailStatus.DITUTUP else TrailStatus.DIBUKA
                     val mdplFormatted = String.format("%,d", hero.meta.mdpl).replace(',', '.')
-                    val tempRounded = hero.currentTempC.roundToInt()
-                    val weatherWord = WeatherFormatter.describeWmo(hero.weatherCode)
 
                     Column(
                         modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 14.dp)
+                            .align(Alignment.TopStart)
+                            .statusBarsPadding()
+                            .padding(start = 22.dp, end = 22.dp, top = 74.dp)
                     ) {
                         Text(
-                            text = "Gunung ${hero.meta.name}",
-                            style = MaterialTheme.typography.displayLarge.copy(
-                                fontSize = 36.sp,
-                                lineHeight = 40.sp
+                            text = hero.meta.province,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.Medium,
+                                letterSpacing = 0.6.sp,
+                                shadow = Shadow(
+                                    color = Color.Black.copy(alpha = 0.55f),
+                                    offset = Offset(0f, 2f),
+                                    blurRadius = 10f
+                                )
                             ),
-                            color = TextPrimary
+                            color = Color.White.copy(alpha = 0.88f)
                         )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "$mdplFormatted MDPL • ${tempRounded}°C $weatherWord • ",
-                                style = MaterialTheme.typography.bodyLarge.copy(
-                                    fontWeight = FontWeight.Medium
-                                ),
-                                color = TextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = statusLabel.label,
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = if (statusLabel == TrailStatus.DIBUKA) StatusOpen else StatusClosed
-                            )
-                        }
 
-                        Spacer(modifier = Modifier.height(18.dp))
+                        Spacer(modifier = Modifier.height(2.dp))
+
+                        Text(
+                            text = hero.meta.name.uppercase(),
+                            style = MaterialTheme.typography.displayLarge.copy(
+                                fontFamily = BarlowCondensed,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 78.sp,
+                                lineHeight = 72.sp,
+                                letterSpacing = (-1.6).sp,
+                                shadow = Shadow(
+                                    color = Color.Black.copy(alpha = 0.42f),
+                                    offset = Offset(0f, 5f),
+                                    blurRadius = 22f
+                                )
+                            ),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Clip
+                        )
+
+                        Spacer(modifier = Modifier.height(6.dp))
 
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Start,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Button(
-                                onClick = { onOpenMountain(hero.meta.slug) },
-                                shape = RoundedCornerShape(22.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = TrailOrange,
-                                    contentColor = TextPrimary
+                            Text(
+                                text = heroMetaLine,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontFamily = JetBrainsMono,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 12.sp,
+                                    letterSpacing = 0.2.sp,
+                                    shadow = Shadow(
+                                        color = Color.Black.copy(alpha = 0.60f),
+                                        offset = Offset(0f, 2f),
+                                        blurRadius = 12f
+                                    )
                                 ),
-                                contentPadding = PaddingValues(horizontal = 22.dp, vertical = 14.dp),
-                                modifier = Modifier
-                                    .height(50.dp)
-                                    .testTag("home_explore_trail_cta")
+                                color = Color.White.copy(alpha = 0.86f)
+                            )
+                        }
+                    }
+
+                    // Lower Floating Glass Action: Single subtle "Cek Detail" glass pill + quiet CCTV icon
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 32.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        LiquidGlass(
+                            cornerRadius = 50.dp,
+                            tint = GlassTint.LIGHT,
+                            elevated = true,
+                            shadowElevation = 10.dp,
+                            modifier = Modifier
+                                .height(48.dp)
+                                .clickable { onOpenMountain(hero.meta.slug) }
+                                .testTag("home_explore_trail_cta"),
+                            contentPadding = PaddingValues(horizontal = 28.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier.height(48.dp),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "Jelajahi Jalur",
+                                    text = "Cek Detail",
                                     style = MaterialTheme.typography.labelLarge.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 14.sp
-                                    )
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 14.sp,
+                                        letterSpacing = 0.2.sp
+                                    ),
+                                    color = Color.White
                                 )
                             }
+                        }
 
-                            LiquidGlass(
-                                cornerRadius = 22.dp,
-                                elevated = true,
-                                modifier = Modifier
-                                    .height(50.dp)
-                                    .clickable { onOpenLiveCctv(hero.meta.slug) }
-                                    .testTag("home_live_cctv_button"),
-                                contentPadding = PaddingValues(horizontal = 16.dp)
+                        LiquidGlass(
+                            cornerRadius = 50.dp,
+                            tint = GlassTint.DARK,
+                            elevated = true,
+                            shadowElevation = 8.dp
+                        ) {
+                            IconButton(
+                                onClick = { onOpenLiveCctv(hero.meta.slug) },
+                                modifier = Modifier.testTag("home_live_cctv_button")
                             ) {
-                                Row(
-                                    modifier = Modifier.height(50.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Videocam,
-                                        contentDescription = "Live CCTV",
-                                        tint = TextPrimary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "Live CCTV",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = TextPrimary
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.Videocam,
+                                    contentDescription = "Live CCTV Gunung",
+                                    tint = Color.White.copy(alpha = 0.90f),
+                                    modifier = Modifier.size(19.dp)
+                                )
                             }
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
-
-            // Single clean horizontal portrait carousel: "30 Gunung Indonesia"
+            // Seamless Poster Carousel Section below the black fade
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -316,13 +373,16 @@ fun HomeScreen(
             ) {
                 Text(
                     text = "30 Gunung Indonesia",
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = (-0.2).sp
+                    ),
                     color = TextPrimary
                 )
                 Text(
                     text = "Semua",
                     style = MaterialTheme.typography.labelLarge,
-                    color = TextSecondary,
+                    color = Color.White.copy(alpha = 0.56f),
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
                         .clickable { showSearchSheet = true }
@@ -383,9 +443,9 @@ private fun PortraitMountainCard(
 ) {
     Box(
         modifier = Modifier
-            .width(152.dp)
-            .height(228.dp)
-            .clip(RoundedCornerShape(20.dp))
+            .width(156.dp)
+            .height(232.dp)
+            .clip(RoundedCornerShape(24.dp))
             .background(ElevatedSurface)
             .clickable(onClick = onClick)
             .testTag("carousel_card_${summary.meta.slug}")
@@ -402,8 +462,8 @@ private fun PortraitMountainCard(
                     Brush.verticalGradient(
                         colorStops = arrayOf(
                             0.0f to Color.Transparent,
-                            0.52f to PureBlack.copy(alpha = 0.25f),
-                            1.0f to PureBlack.copy(alpha = 0.92f)
+                            0.55f to Color.Black.copy(alpha = 0.16f),
+                            1.0f to Color.Black.copy(alpha = 0.86f)
                         )
                     )
                 )
@@ -415,26 +475,21 @@ private fun PortraitMountainCard(
                 .padding(14.dp)
         ) {
             Text(
-                text = "${summary.meta.mdpl} MDPL",
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontFamily = JetBrainsMono,
-                    fontSize = 10.sp
-                ),
-                color = TextSecondary
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
                 text = summary.meta.name,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = TextPrimary,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.2).sp
+                ),
+                color = Color.White,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(2.dp))
+            val cardTemp = summary.currentTempC?.let { "${it.roundToInt()}°C" } ?: "—"
             Text(
-                text = "${summary.currentTempC.roundToInt()}°C • ${WeatherFormatter.describeWmo(summary.weatherCode)}",
-                style = MaterialTheme.typography.labelSmall,
-                color = TextSecondary,
+                text = "${summary.meta.mdpl} MDPL • $cardTemp",
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
+                color = Color.White.copy(alpha = 0.72f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -521,7 +576,7 @@ private fun SearchAndDirectorySheet(
                         onValueChange = onSearchChange,
                         singleLine = true,
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = TextPrimary),
-                        cursorBrush = SolidColor(TrailOrange),
+                        cursorBrush = SolidColor(Color.White),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -552,7 +607,7 @@ private fun SearchAndDirectorySheet(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(if (active) Color.White.copy(alpha = 0.14f) else Color.Transparent)
+                            .background(if (active) Color.White.copy(alpha = 0.16f) else Color.Transparent)
                             .clickable { onSubTabChange(idx) }
                             .padding(vertical = 10.dp),
                         contentAlignment = Alignment.Center
@@ -576,7 +631,7 @@ private fun SearchAndDirectorySheet(
                     LiquidGlass(
                         cornerRadius = 50.dp,
                         elevated = selected,
-                        accentBorder = if (selected) TrailOrange else null,
+                        tint = if (selected) GlassTint.LIGHT else GlassTint.DARK,
                         modifier = Modifier.clickable { onRegionChange(region) },
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                     ) {
@@ -614,7 +669,7 @@ private fun SearchAndDirectorySheet(
             LiquidGlass(
                 cornerRadius = 50.dp,
                 elevated = nusantaraVolcanoOnly,
-                accentBorder = if (nusantaraVolcanoOnly) TrailOrange else null,
+                tint = if (nusantaraVolcanoOnly) GlassTint.LIGHT else GlassTint.DARK,
                 modifier = Modifier.clickable(onClick = onToggleVolcanoOnly),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
             ) {
@@ -622,7 +677,7 @@ private fun SearchAndDirectorySheet(
                     Icon(
                         imageVector = Icons.Rounded.LocalFireDepartment,
                         contentDescription = null,
-                        tint = if (nusantaraVolcanoOnly) TrailOrange else TextSecondary,
+                        tint = if (nusantaraVolcanoOnly) Color.White else TextSecondary,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -639,7 +694,7 @@ private fun SearchAndDirectorySheet(
                     modifier = Modifier.fillMaxWidth().padding(top = 48.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(color = TrailOrange)
+                    CircularProgressIndicator(color = Color.White)
                 }
             } else {
                 LazyColumn(
@@ -659,7 +714,7 @@ private fun SearchAndDirectorySheet(
                                 Icon(
                                     imageVector = if (peak.isVolcano) Icons.Rounded.LocalFireDepartment else Icons.Rounded.Terrain,
                                     contentDescription = null,
-                                    tint = if (peak.isVolcano) TrailOrange else TextSecondary,
+                                    tint = Color.White.copy(alpha = if (peak.isVolcano) 0.90f else 0.56f),
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(12.dp))

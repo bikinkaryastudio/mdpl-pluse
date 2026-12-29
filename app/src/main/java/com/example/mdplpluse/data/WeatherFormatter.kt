@@ -16,7 +16,8 @@ import kotlin.math.roundToInt
 
 object WeatherFormatter {
 
-    fun describeWmo(code: Int): String = when (code) {
+    fun describeWmo(code: Int?): String = when (code) {
+        null -> "Data tidak tersedia"
         0 -> "Cerah"
         1 -> "Cerah Berawan"
         2 -> "Berawan Sebagian"
@@ -40,7 +41,7 @@ object WeatherFormatter {
         else -> "Berawan"
     }
 
-    fun iconForWmo(code: Int): ImageVector = when (code) {
+    fun iconForWmo(code: Int?): ImageVector = when (code) {
         0 -> Icons.Rounded.WbSunny
         1, 2 -> Icons.Rounded.WbCloudy
         3 -> Icons.Rounded.Cloud
@@ -58,17 +59,23 @@ object WeatherFormatter {
     }
 
     fun computeSafety(
-        weatherCode: Int,
-        windKmh: Double,
-        gustKmh: Double,
-        rainProbPct: Int,
-        visibilityM: Double,
+        weatherCode: Int?,
+        windKmh: Double?,
+        gustKmh: Double?,
+        rainProbPct: Int?,
+        visibilityM: Double?,
         activeWarnings: Int
-    ): SafetyLevel {
-        if (activeWarnings > 0 || weatherCode >= 95 || gustKmh >= 48.0 || windKmh >= 35.0) {
+    ): SafetyLevel? {
+        if (activeWarnings > 0) return SafetyLevel.DANGER
+        if (weatherCode == null && windKmh == null && gustKmh == null && rainProbPct == null) {
+            return null
+        }
+        if ((weatherCode ?: 0) >= 95 || (gustKmh ?: 0.0) >= 48.0 || (windKmh ?: 0.0) >= 35.0) {
             return SafetyLevel.DANGER
         }
-        if (weatherCode >= 61 || rainProbPct >= 60 || gustKmh >= 30.0 || visibilityM in 1.0..1500.0) {
+        if ((weatherCode ?: 0) >= 61 || (rainProbPct ?: 0) >= 60 || (gustKmh ?: 0.0) >= 30.0 ||
+            (visibilityM != null && visibilityM in 1.0..1500.0)
+        ) {
             return SafetyLevel.CAUTION
         }
         return SafetyLevel.SAFE
@@ -91,6 +98,7 @@ object WeatherFormatter {
     }
 
     fun formatTimestamp(raw: String): String {
+        if (raw.isBlank()) return "Tidak tersedia"
         if (raw.length < 16) return raw
         val datePart = raw.substring(0, 10)
         val timePart = raw.substring(11, 16)
@@ -105,6 +113,7 @@ object WeatherFormatter {
     }
 
     fun isDataStale(rawTimestamp: String, referenceEpochMillis: Long = System.currentTimeMillis()): Boolean {
+        if (rawTimestamp.length < 16) return false
         return hoursSinceUpdate(rawTimestamp, referenceEpochMillis) > 6L
     }
 
@@ -124,7 +133,8 @@ object WeatherFormatter {
         return if (isoTime.length >= 16) isoTime.substring(11, 16) else isoTime
     }
 
-    fun formatVisibility(meters: Double): String {
+    fun formatVisibility(meters: Double?): String {
+        if (meters == null) return "—"
         return if (meters >= 1000.0) {
             val km = meters / 1000.0
             if (km >= 10.0) "${km.roundToInt()} km" else String.format("%.1f km", km)
@@ -133,7 +143,7 @@ object WeatherFormatter {
         }
     }
 
-    fun formatTemp(value: Double): String = "${value.roundToInt()}°"
+    fun formatTemp(value: Double?): String = if (value != null) "${value.roundToInt()}°" else "—"
 
     fun gearRecommendations(
         tempC: Double,
