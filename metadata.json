@@ -1,0 +1,6 @@
+{
+  "name": "MDPL Pluse",
+  "description": "Cuaca per pos, kualitas udara, peringatan dini BMKG, dan peta jalur GeoJSON untuk 30 gunung Indonesia serta direktori 23.800+ puncak Nusantara.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,36 @@
+<resources>
+    <string name="app_name">MDPL Pluse</string>
+    <string name="brand_title">MDPL Pluse+</string>
+    <string name="brand_subtitle">Cuaca &amp; Jalur Gunung Nusantara</string>
+    <string name="nav_home">Beranda</string>
+    <string name="nav_explore">Jelajah</string>
+    <string name="nav_map">Peta</string>
+    <string name="nav_alerts">Peringatan</string>
+    <string name="search_placeholder">Cari gunung atau puncak...</string>
+    <string name="filter_all">Semua</string>
+    <string name="section_featured">Gunung Pilihan</string>
+    <string name="section_alerts_active">Peringatan Dini BMKG</string>
+    <string name="section_monitored">30 Gunung Terpantau</string>
+    <string name="tab_main_mountains">30 Gunung Utama</string>
+    <string name="tab_nusantara_peaks">Direktori Nusantara</string>
+    <string name="label_elevation">Elevasi</string>
+    <string name="label_summit_temp">Suhu Puncak</string>
+    <string name="label_wind">Angin</string>
+    <string name="label_gust">Hembusan</string>
+    <string name="label_humidity">Kelembapan</string>
+    <string name="label_visibility">Jarak Pandang</string>
+    <string name="label_dew_point">Titik Embun</string>
+    <string name="label_cloud_cover">Tutupan Awan</string>
+    <string name="label_rain_prob">Peluang Hujan</string>
+    <string name="label_air_quality">Kualitas Udara</string>
+    <string name="label_bmkg_forecast">Prakiraan Resmi BMKG</string>
+    <string name="label_hourly_forecast">Prakiraan Per Jam</string>
+    <string name="label_checkpoints">Cuaca Per Pos Pendakian</string>
+    <string name="label_open_map">Buka Peta Jalur</string>
+    <string name="label_no_alerts">Tidak ada peringatan dini aktif saat ini.</string>
+    <string name="label_back">Kembali</string>
+    <string name="label_favorite">Simpan gunung favorit</string>
+    <string name="label_volcano">Gunung Api</string>
+    <string name="empty_search_title">Tidak ditemukan</string>
+    <string name="empty_search_desc">Coba kata kunci atau ubah filter wilayah.</string>
+</resources>
